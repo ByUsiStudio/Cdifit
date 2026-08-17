@@ -2,7 +2,6 @@ package explorer
 
 import (
 	"context"
-
 	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem"
 	"github.com/cloudreve/Cloudreve/v3/pkg/serializer"
 	"github.com/gin-gonic/gin"
@@ -35,6 +34,11 @@ func (service *DirectoryService) ListDirectory(c *gin.Context) serializer.Respon
 	var parentID uint
 	if len(fs.DirTarget) > 0 {
 		parentID = fs.DirTarget[0].ID
+	}
+
+	// 获取目录的存储策略
+	if err := fs.SetPolicyFromPath(service.Path); err != nil {
+		return serializer.Err(serializer.CodePolicyNotExist, "", err)
 	}
 
 	return serializer.Response{

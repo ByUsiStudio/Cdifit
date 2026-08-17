@@ -3,7 +3,6 @@ package filesystem
 import (
 	"context"
 	"errors"
-	"github.com/DATA-DOG/go-sqlmock"
 	model "github.com/cloudreve/Cloudreve/v3/models"
 	"github.com/cloudreve/Cloudreve/v3/pkg/cache"
 	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem/fsctx"
@@ -13,30 +12,17 @@ import (
 	"github.com/jinzhu/gorm"
 	"github.com/stretchr/testify/assert"
 	testMock "github.com/stretchr/testify/mock"
+	"io"
 	"io/ioutil"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
 
 type FileHeaderMock struct {
 	testMock.Mock
-}
-
-func (m FileHeaderMock) Put(ctx context.Context, file fsctx.FileHeader) error {
-	args := m.Called(ctx, file)
-	return args.Error(0)
-}
-
-func (m FileHeaderMock) Token(ctx context.Context, ttl int64, uploadSession *serializer.UploadSession, file fsctx.FileHeader) (*serializer.UploadCredential, error) {
-	args := m.Called(ctx, ttl, uploadSession, file)
-	return args.Get(0).(*serializer.UploadCredential), args.Error(1)
-}
-
-func (m FileHeaderMock) CancelToken(ctx context.Context, uploadSession *serializer.UploadSession) error {
-	args := m.Called(ctx, uploadSession)
-	return args.Error(0)
 }
 
 func (m FileHeaderMock) List(ctx context.Context, path string, recursive bool) ([]response.Object, error) {
@@ -49,37 +35,47 @@ func (m FileHeaderMock) Get(ctx context.Context, path string) (response.RSCloser
 	return args.Get(0).(response.RSCloser), args.Error(1)
 }
 
+func (m FileHeaderMock) Put(ctx context.Context, file io.ReadCloser, dst string, size uint64) error {
+	args := m.Called(ctx, file, dst)
+	return args.Error(0)
+}
+
 func (m FileHeaderMock) Delete(ctx context.Context, files []string) ([]string, error) {
 	args := m.Called(ctx, files)
 	return args.Get(0).([]string), args.Error(1)
 }
 
-func (m FileHeaderMock) Thumb(ctx context.Context, files *model.File) (*response.ContentResponse, error) {
+func (m FileHeaderMock) Thumb(ctx context.Context, files string) (*response.ContentResponse, error) {
 	args := m.Called(ctx, files)
 	return args.Get(0).(*response.ContentResponse), args.Error(1)
 }
 
-func (m FileHeaderMock) Source(ctx context.Context, path string, expires int64, isDownload bool, speed int) (string, error) {
-	args := m.Called(ctx, path, expires, isDownload, speed)
+func (m FileHeaderMock) Source(ctx context.Context, path string, url url.URL, expires int64, isDownload bool, speed int) (string, error) {
+	args := m.Called(ctx, path, url, expires, isDownload, speed)
 	return args.Get(0).(string), args.Error(1)
+}
+
+func (m FileHeaderMock) Token(ctx context.Context, ttl int64, uploadSession *serializer.UploadSession) (serializer.UploadCredential, error) {
+	args := m.Called(ctx, expires, uploadSession)
+	return args.Get(0).(serializer.UploadCredential), args.Error(1)
 }
 
 func TestFileSystem_Upload(t *testing.T) {
 	asserts := assert.New(t)
 
 	// 正常
-	testHandler := new(FileHeaderMock)
-	testHandler.On("Put", testMock.Anything, testMock.Anything, testMock.Anything).Return(nil)
+	testHandller := new(FileHeaderMock)
+	testHandller.On("Put", testMock.Anything, testMock.Anything, testMock.Anything).Return(nil)
 	fs := &FileSystem{
-		Handler: testHandler,
+		Handler: testHandller,
 		User: &model.User{
 			Model: gorm.Model{
 				ID: 1,
 			},
-		},
-		Policy: &model.Policy{
-			AutoRename:  false,
-			DirNameRule: "{path}",
+			Policy: model.Policy{
+				AutoRename:  false,
+				DirNameRule: "{path}",
+			},
 		},
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -87,7 +83,7 @@ func TestFileSystem_Upload(t *testing.T) {
 	c.Request, _ = http.NewRequest("POST", "/", nil)
 	ctx = context.WithValue(ctx, fsctx.GinCtx, c)
 	cancel()
-	file := &fsctx.FileStream{
+	file := fsctx.FileStream{
 		Size:        5,
 		VirtualPath: "/",
 		Name:        "1.txt",
@@ -96,18 +92,18 @@ func TestFileSystem_Upload(t *testing.T) {
 	asserts.NoError(err)
 
 	// 正常，上下文已指定源文件
-	testHandler = new(FileHeaderMock)
-	testHandler.On("Put", testMock.Anything, testMock.Anything).Return(nil)
+	testHandller = new(FileHeaderMock)
+	testHandller.On("Put", testMock.Anything, testMock.Anything, "123/123.txt").Return(nil)
 	fs = &FileSystem{
-		Handler: testHandler,
+		Handler: testHandller,
 		User: &model.User{
 			Model: gorm.Model{
 				ID: 1,
 			},
-		},
-		Policy: &model.Policy{
-			AutoRename:  false,
-			DirNameRule: "{path}",
+			Policy: model.Policy{
+				AutoRename:  false,
+				DirNameRule: "{path}",
+			},
 		},
 	}
 	ctx, cancel = context.WithCancel(context.Background())
@@ -116,81 +112,84 @@ func TestFileSystem_Upload(t *testing.T) {
 	ctx = context.WithValue(ctx, fsctx.GinCtx, c)
 	ctx = context.WithValue(ctx, fsctx.FileModelCtx, model.File{SourceName: "123/123.txt"})
 	cancel()
-	file = &fsctx.FileStream{
+	file = fsctx.FileStream{
 		Size:        5,
 		VirtualPath: "/",
 		Name:        "1.txt",
-		File:        ioutil.NopCloser(strings.NewReader("")),
 	}
 	err = fs.Upload(ctx, file)
 	asserts.NoError(err)
 
 	// BeforeUpload 返回错误
-	fs.Use("BeforeUpload", func(ctx context.Context, fs *FileSystem, file fsctx.FileHeader) error {
+	fs.Use("BeforeUpload", func(ctx context.Context, fs *FileSystem) error {
 		return errors.New("error")
 	})
 	err = fs.Upload(ctx, file)
 	asserts.Error(err)
 	fs.Hooks["BeforeUpload"] = nil
-	testHandler.AssertExpectations(t)
+	testHandller.AssertExpectations(t)
 
 	// 上传文件失败
-	testHandler2 := new(FileHeaderMock)
-	testHandler2.On("Put", testMock.Anything, testMock.Anything).Return(errors.New("error"))
-	fs.Handler = testHandler2
+	testHandller2 := new(FileHeaderMock)
+	testHandller2.On("Put", testMock.Anything, testMock.Anything, testMock.Anything).Return(errors.New("error"))
+	fs.Handler = testHandller2
 	err = fs.Upload(ctx, file)
 	asserts.Error(err)
-	testHandler2.AssertExpectations(t)
+	testHandller2.AssertExpectations(t)
 
 	// AfterUpload失败
-	testHandler3 := new(FileHeaderMock)
-	testHandler3.On("Put", testMock.Anything, testMock.Anything).Return(nil)
-	fs.Handler = testHandler3
-	fs.Use("AfterUpload", func(ctx context.Context, fs *FileSystem, file fsctx.FileHeader) error {
+	testHandller3 := new(FileHeaderMock)
+	testHandller3.On("Put", testMock.Anything, testMock.Anything, testMock.Anything).Return(nil)
+	fs.Handler = testHandller3
+	fs.Use("AfterUpload", func(ctx context.Context, fs *FileSystem) error {
 		return errors.New("error")
 	})
-	fs.Use("AfterValidateFailed", func(ctx context.Context, fs *FileSystem, file fsctx.FileHeader) error {
+	fs.Use("AfterValidateFailed", func(ctx context.Context, fs *FileSystem) error {
 		return errors.New("error")
 	})
 	err = fs.Upload(ctx, file)
 	asserts.Error(err)
-	testHandler2.AssertExpectations(t)
+	testHandller2.AssertExpectations(t)
 
+}
+
+func TestFileSystem_GenerateSavePath_Anonymous(t *testing.T) {
+	asserts := assert.New(t)
+	fs := FileSystem{User: &model.User{}}
+	ctx := context.WithValue(
+		context.Background(),
+		fsctx.UploadPolicyCtx,
+		serializer.UploadPolicy{
+			SavePath:   "{randomkey16}",
+			AutoRename: false,
+		},
+	)
+
+	savePath := fs.GenerateSavePath(ctx, fsctx.FileStream{
+		Name: "test.test",
+	})
+	asserts.Len(savePath, 26)
+	asserts.Contains(savePath, "test.test")
 }
 
 func TestFileSystem_GetUploadToken(t *testing.T) {
 	asserts := assert.New(t)
-	fs := FileSystem{
-		User:   &model.User{Model: gorm.Model{ID: 1}},
-		Policy: &model.Policy{},
-	}
+	fs := FileSystem{User: &model.User{Model: gorm.Model{ID: 1}}}
 	ctx := context.Background()
 
 	// 成功
 	{
 		cache.SetSettings(map[string]string{
-			"upload_session_timeout": "10",
+			"upload_credential_timeout": "10",
+			"upload_session_timeout":    "10",
 		}, "setting_")
-		testHandler := new(FileHeaderMock)
-		testHandler.On("Token", testMock.Anything, int64(10), testMock.Anything, testMock.Anything).Return(&serializer.UploadCredential{Credential: "test"}, nil)
-		fs.Handler = testHandler
-		mock.ExpectQuery("SELECT(.+)").
-			WithArgs(1).
-			WillReturnRows(sqlmock.NewRows([]string{"id", "owner_id"}).AddRow(1, 1))
-		mock.ExpectQuery("SELECT(.+)files(.+)").WillReturnError(errors.New("not found"))
-		mock.ExpectBegin()
-		mock.ExpectExec("INSERT(.+)files(.+)").WillReturnResult(sqlmock.NewResult(1, 1))
-		mock.ExpectExec("UPDATE(.+)storage(.+)").WillReturnResult(sqlmock.NewResult(1, 1))
-		mock.ExpectCommit()
-		res, err := fs.CreateUploadSession(ctx, &fsctx.FileStream{
-			Size:        0,
-			Name:        "file",
-			VirtualPath: "/",
-		})
-		asserts.NoError(mock.ExpectationsWereMet())
-		testHandler.AssertExpectations(t)
+		testHandller := new(FileHeaderMock)
+		testHandller.On("Token", testMock.Anything, int64(10), testMock.Anything).Return(serializer.UploadCredential{Token: "test"}, nil)
+		fs.Handler = testHandller
+		res, err := fs.CreateUploadSession(ctx, "/", 10, "123")
+		testHandller.AssertExpectations(t)
 		asserts.NoError(err)
-		asserts.Equal("test", res.Credential)
+		asserts.Equal("test", res.Token)
 	}
 
 	// 无法获取上传凭证
@@ -199,65 +198,38 @@ func TestFileSystem_GetUploadToken(t *testing.T) {
 			"upload_credential_timeout": "10",
 			"upload_session_timeout":    "10",
 		}, "setting_")
-		testHandler := new(FileHeaderMock)
-		testHandler.On("Token", testMock.Anything, int64(10), testMock.Anything, testMock.Anything).Return(&serializer.UploadCredential{}, errors.New("error"))
-		fs.Handler = testHandler
-		mock.ExpectQuery("SELECT(.+)").
-			WithArgs(1).
-			WillReturnRows(sqlmock.NewRows([]string{"id", "owner_id"}).AddRow(1, 1))
-		mock.ExpectQuery("SELECT(.+)files(.+)").WillReturnError(errors.New("not found"))
-		mock.ExpectBegin()
-		mock.ExpectExec("INSERT(.+)files(.+)").WillReturnResult(sqlmock.NewResult(1, 1))
-		mock.ExpectExec("UPDATE(.+)storage(.+)").WillReturnResult(sqlmock.NewResult(1, 1))
-		mock.ExpectCommit()
-		_, err := fs.CreateUploadSession(ctx, &fsctx.FileStream{
-			Size:        0,
-			Name:        "file",
-			VirtualPath: "/",
-		})
-		asserts.NoError(mock.ExpectationsWereMet())
-		testHandler.AssertExpectations(t)
+		testHandller := new(FileHeaderMock)
+		testHandller.On("Token", testMock.Anything, int64(10), testMock.Anything).Return(serializer.UploadCredential{}, errors.New("error"))
+		fs.Handler = testHandller
+		_, err := fs.CreateUploadSession(ctx, "/", 10, "123")
+		testHandller.AssertExpectations(t)
 		asserts.Error(err)
 	}
 }
 
 func TestFileSystem_UploadFromStream(t *testing.T) {
 	asserts := assert.New(t)
-	fs := FileSystem{
-		User: &model.User{
-			Model:  gorm.Model{ID: 1},
-			Policy: model.Policy{Type: "mock"},
-		},
-		Policy: &model.Policy{Type: "mock"},
-	}
+	fs := FileSystem{User: &model.User{Model: gorm.Model{ID: 1}}}
 	ctx := context.Background()
 
-	err := fs.UploadFromStream(ctx, &fsctx.FileStream{
-		File: ioutil.NopCloser(strings.NewReader("123")),
-	}, true)
+	err := fs.UploadFromStream(ctx, ioutil.NopCloser(strings.NewReader("123")), "/1.txt", 1)
 	asserts.Error(err)
 }
 
 func TestFileSystem_UploadFromPath(t *testing.T) {
 	asserts := assert.New(t)
-	fs := FileSystem{
-		User: &model.User{
-			Model:  gorm.Model{ID: 1},
-			Policy: model.Policy{Type: "mock"},
-		},
-		Policy: &model.Policy{Type: "mock"},
-	}
+	fs := FileSystem{User: &model.User{Policy: model.Policy{Type: "mock"}, Model: gorm.Model{ID: 1}}}
 	ctx := context.Background()
 
 	// 文件不存在
 	{
-		err := fs.UploadFromPath(ctx, "test/not_exist", "/", fsctx.Overwrite)
+		err := fs.UploadFromPath(ctx, "test/not_exist", "/", true)
 		asserts.Error(err)
 	}
 
 	// 文存在,上传失败
 	{
-		err := fs.UploadFromPath(ctx, "tests/test.zip", "/", fsctx.Overwrite)
+		err := fs.UploadFromPath(ctx, "tests/test.zip", "/", true)
 		asserts.Error(err)
 	}
 }

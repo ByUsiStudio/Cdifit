@@ -2,27 +2,23 @@ package filesystem
 
 import (
 	"context"
-	"errors"
-	"os"
-	"testing"
-
 	"github.com/DATA-DOG/go-sqlmock"
 	model "github.com/cloudreve/Cloudreve/v3/models"
 	"github.com/cloudreve/Cloudreve/v3/pkg/auth"
 	"github.com/cloudreve/Cloudreve/v3/pkg/cache"
 	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem/fsctx"
 	"github.com/cloudreve/Cloudreve/v3/pkg/serializer"
-	"github.com/cloudreve/Cloudreve/v3/pkg/util"
 	"github.com/jinzhu/gorm"
 	"github.com/stretchr/testify/assert"
+	"os"
+	"testing"
 )
 
 func TestFileSystem_AddFile(t *testing.T) {
 	asserts := assert.New(t)
 	file := fsctx.FileStream{
-		Size:     5,
-		Name:     "1.png",
-		SavePath: "/Uploads/1_sad.png",
+		Size: 5,
+		Name: "1.png",
 	}
 	folder := model.Folder{
 		Model: gorm.Model{
@@ -41,54 +37,24 @@ func TestFileSystem_AddFile(t *testing.T) {
 				},
 			},
 		},
-		Policy: &model.Policy{Type: "cos"},
 	}
+	ctx := context.WithValue(context.Background(), fsctx.FileHeaderCtx, file)
+	ctx = context.WithValue(ctx, fsctx.SavePathCtx, "/Uploads/1_sad.png")
 
-	_, err := fs.AddFile(context.Background(), &folder, &file)
+	_, err := fs.AddFile(ctx, &folder)
 
 	asserts.Error(err)
 
 	mock.ExpectBegin()
 	mock.ExpectExec("INSERT(.+)").WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectExec("UPDATE(.+)storage(.+)").WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectCommit()
 
-	f, err := fs.AddFile(context.Background(), &folder, &file)
+	f, err := fs.AddFile(ctx, &folder)
 
 	asserts.NoError(err)
 	asserts.NoError(mock.ExpectationsWereMet())
 	asserts.Equal("/Uploads/1_sad.png", f.SourceName)
-
-	// 前置钩子执行失败
-	{
-		hookExecuted := false
-		fs.Use("BeforeAddFile", func(ctx context.Context, fs *FileSystem, file fsctx.FileHeader) error {
-			hookExecuted = true
-			return errors.New("error")
-		})
-		f, err := fs.AddFile(context.Background(), &folder, &file)
-		asserts.Error(err)
-		asserts.Nil(f)
-		asserts.True(hookExecuted)
-	}
-
-	// 后置钩子执行失败
-	{
-		hookExecuted := false
-		mock.ExpectBegin()
-		mock.ExpectExec("INSERT(.+)").WillReturnError(errors.New("error"))
-		mock.ExpectRollback()
-		fs.Hooks = map[string][]Hook{}
-		fs.Use("AfterValidateFailed", func(ctx context.Context, fs *FileSystem, file fsctx.FileHeader) error {
-			hookExecuted = true
-			return errors.New("error")
-		})
-		f, err := fs.AddFile(context.Background(), &folder, &file)
-		asserts.Error(err)
-		asserts.Nil(f)
-		asserts.True(hookExecuted)
-		asserts.NoError(mock.ExpectationsWereMet())
-	}
+	asserts.NotEmpty(f.PicInfo)
 }
 
 func TestFileSystem_GetContent(t *testing.T) {
@@ -114,12 +80,12 @@ func TestFileSystem_GetContent(t *testing.T) {
 	fs.CleanTargets()
 
 	// 未知存储策略
-	file, err := os.Create(util.RelativePath("TestFileSystem_GetContent.txt"))
+	file, err := os.Create("TestFileSystem_GetContent.txt")
 	asserts.NoError(err)
 	_ = file.Close()
 
 	cache.Deletes([]string{"1"}, "policy_")
-	mock.ExpectQuery("SELECT(.+)").WillReturnRows(sqlmock.NewRows([]string{"id", "source_name", "policy_id"}).AddRow(1, "TestFileSystem_GetContent.txt", 1))
+	mock.ExpectQuery("SELECT(.+)").WillReturnRows(sqlmock.NewRows([]string{"id", "name", "policy_id"}).AddRow(1, "TestFileSystem_GetContent.txt", 1))
 	mock.ExpectQuery("SELECT(.+)poli(.+)").WillReturnRows(sqlmock.NewRows([]string{"id", "type"}).AddRow(1, "unknown"))
 
 	rs, err = fs.GetContent(ctx, 1)
@@ -129,7 +95,7 @@ func TestFileSystem_GetContent(t *testing.T) {
 
 	// 打开文件失败
 	cache.Deletes([]string{"1"}, "policy_")
-	mock.ExpectQuery("SELECT(.+)").WillReturnRows(sqlmock.NewRows([]string{"id", "source_name", "policy_id"}).AddRow(1, "TestFileSystem_GetContent2.txt", 1))
+	mock.ExpectQuery("SELECT(.+)").WillReturnRows(sqlmock.NewRows([]string{"id", "name", "policy_id"}).AddRow(1, "TestFileSystem_GetContent.txt", 1))
 	mock.ExpectQuery("SELECT(.+)poli(.+)").WillReturnRows(sqlmock.NewRows([]string{"id", "type", "source_name"}).AddRow(1, "local", "not exist"))
 
 	rs, err = fs.GetContent(ctx, 1)
@@ -139,7 +105,7 @@ func TestFileSystem_GetContent(t *testing.T) {
 
 	// 打开成功
 	cache.Deletes([]string{"1"}, "policy_")
-	mock.ExpectQuery("SELECT(.+)").WillReturnRows(sqlmock.NewRows([]string{"id", "source_name", "policy_id", "source_name"}).AddRow(1, "TestFileSystem_GetContent.txt", 1, "TestFileSystem_GetContent.txt"))
+	mock.ExpectQuery("SELECT(.+)").WillReturnRows(sqlmock.NewRows([]string{"id", "name", "policy_id", "source_name"}).AddRow(1, "TestFileSystem_GetContent.txt", 1, "TestFileSystem_GetContent.txt"))
 	mock.ExpectQuery("SELECT(.+)poli(.+)").WillReturnRows(sqlmock.NewRows([]string{"id", "type"}).AddRow(1, "local"))
 
 	rs, err = fs.GetContent(ctx, 1)
@@ -162,7 +128,7 @@ func TestFileSystem_GetDownloadContent(t *testing.T) {
 			},
 		},
 	}
-	file, err := os.Create(util.RelativePath("TestFileSystem_GetDownloadContent.txt"))
+	file, err := os.Create("TestFileSystem_GetDownloadContent.txt")
 	asserts.NoError(err)
 	_ = file.Close()
 
@@ -270,7 +236,7 @@ func TestFileSystem_deleteGroupedFile(t *testing.T) {
 	}
 	// 部分不存在
 	{
-		file, err := os.Create(util.RelativePath("1_1.txt"))
+		file, err := os.Create("1_1.txt")
 		asserts.NoError(err)
 		_ = file.Close()
 		failed := fs.deleteGroupedFile(ctx, fs.GroupFileByPolicy(ctx, files))
@@ -282,7 +248,7 @@ func TestFileSystem_deleteGroupedFile(t *testing.T) {
 	}
 	// 部分失败,包含整组未知存储策略导致的失败
 	{
-		file, err := os.Create(util.RelativePath("1_1.txt"))
+		file, err := os.Create("1_1.txt")
 		asserts.NoError(err)
 		_ = file.Close()
 
@@ -292,35 +258,6 @@ func TestFileSystem_deleteGroupedFile(t *testing.T) {
 		asserts.Equal(map[uint][]string{
 			1: {},
 			2: {"2_1.txt", "2_2.txt"},
-			3: {},
-		}, failed)
-	}
-	// 包含上传会话文件
-	{
-		sessionID := "session"
-		cache.Set(UploadSessionCachePrefix+sessionID, serializer.UploadSession{Key: sessionID}, 0)
-		files[1].Policy.Type = "local"
-		files[3].Policy.Type = "local"
-		files[0].UploadSessionID = &sessionID
-		failed := fs.deleteGroupedFile(ctx, fs.GroupFileByPolicy(ctx, files))
-		asserts.Equal(map[uint][]string{
-			1: {},
-			2: {},
-			3: {},
-		}, failed)
-		_, ok := cache.Get(UploadSessionCachePrefix + sessionID)
-		asserts.False(ok)
-	}
-
-	// 包含缩略图
-	{
-		files[0].MetadataSerialized = map[string]string{
-			model.ThumbSidecarMetadataKey: "1",
-		}
-		failed := fs.deleteGroupedFile(ctx, fs.GroupFileByPolicy(ctx, files))
-		asserts.Equal(map[uint][]string{
-			1: {},
-			2: {},
 			3: {},
 		}, failed)
 	}
@@ -352,6 +289,8 @@ func TestFileSystem_GetSource(t *testing.T) {
 				sqlmock.NewRows([]string{"id", "type", "is_origin_link_enable"}).
 					AddRow(35, "local", true),
 			)
+		// 查找站点URL
+		mock.ExpectQuery("SELECT(.+)").WithArgs("siteURL").WillReturnRows(sqlmock.NewRows([]string{"id", "value"}).AddRow(1, "https://cloudreve.org"))
 
 		sourceURL, err := fs.GetSource(ctx, 2)
 		asserts.NoError(mock.ExpectationsWereMet())
@@ -528,7 +467,7 @@ func TestFileSystem_GetPhysicalFileContent(t *testing.T) {
 
 	// 成功
 	{
-		testFile, err := os.Create(util.RelativePath("GetPhysicalFileContent.txt"))
+		testFile, err := os.Create("GetPhysicalFileContent.txt")
 		asserts.NoError(err)
 		asserts.NoError(testFile.Close())
 
@@ -562,8 +501,7 @@ func TestFileSystem_Preview(t *testing.T) {
 		}
 		fs.FileTarget = []model.File{
 			{
-				SourceName: "tests/no.txt",
-				PolicyID:   1,
+				PolicyID: 1,
 				Policy: model.Policy{
 					Model: gorm.Model{ID: 1},
 					Type:  "local",
@@ -591,8 +529,10 @@ func TestFileSystem_Preview(t *testing.T) {
 			},
 		}
 		resp, err := fs.Preview(ctx, 1, false)
-		asserts.Error(err)
-		asserts.Nil(resp)
+		asserts.NoError(err)
+		asserts.NotNil(resp)
+		asserts.False(resp.Redirect)
+		asserts.NoError(resp.Content.Close())
 	}
 
 	// 需要重定向，成功

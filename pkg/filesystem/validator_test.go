@@ -3,13 +3,12 @@ package filesystem
 import (
 	"context"
 	"database/sql"
-	"testing"
-
 	"github.com/DATA-DOG/go-sqlmock"
 	model "github.com/cloudreve/Cloudreve/v3/models"
 	"github.com/cloudreve/Cloudreve/v3/pkg/cache"
 	"github.com/jinzhu/gorm"
 	"github.com/stretchr/testify/assert"
+	"testing"
 )
 
 var mock sqlmock.Sqlmock
@@ -62,15 +61,21 @@ func TestFileSystem_ValidateCapacity(t *testing.T) {
 	fs.User.Storage = 5
 	asserts.False(fs.ValidateCapacity(ctx, 10))
 	asserts.Equal(uint64(5), fs.User.Storage)
+
+	fs.User.Storage = 5
+	cache.Set("pack_size_0", uint64(15), 0)
+	asserts.True(fs.ValidateCapacity(ctx, 10))
+	asserts.Equal(uint64(15), fs.User.Storage)
 }
 
 func TestFileSystem_ValidateFileSize(t *testing.T) {
 	asserts := assert.New(t)
 	ctx := context.Background()
 	fs := FileSystem{
-		User: &model.User{},
-		Policy: &model.Policy{
-			MaxSize: 10,
+		User: &model.User{
+			Policy: model.Policy{
+				MaxSize: 10,
+			},
 		},
 	}
 
@@ -79,7 +84,7 @@ func TestFileSystem_ValidateFileSize(t *testing.T) {
 	asserts.False(fs.ValidateFileSize(ctx, 11))
 
 	// 无限制
-	fs.Policy.MaxSize = 0
+	fs.User.Policy.MaxSize = 0
 	asserts.True(fs.ValidateFileSize(ctx, 11))
 }
 
@@ -87,10 +92,11 @@ func TestFileSystem_ValidateExtension(t *testing.T) {
 	asserts := assert.New(t)
 	ctx := context.Background()
 	fs := FileSystem{
-		User: &model.User{},
-		Policy: &model.Policy{
-			OptionsSerialized: model.PolicyOption{
-				FileType: nil,
+		User: &model.User{
+			Policy: model.Policy{
+				OptionsSerialized: model.PolicyOption{
+					FileType: nil,
+				},
 			},
 		},
 	}
@@ -98,11 +104,11 @@ func TestFileSystem_ValidateExtension(t *testing.T) {
 	asserts.True(fs.ValidateExtension(ctx, "1"))
 	asserts.True(fs.ValidateExtension(ctx, "1.txt"))
 
-	fs.Policy.OptionsSerialized.FileType = []string{}
+	fs.User.Policy.OptionsSerialized.FileType = []string{}
 	asserts.True(fs.ValidateExtension(ctx, "1"))
 	asserts.True(fs.ValidateExtension(ctx, "1.txt"))
 
-	fs.Policy.OptionsSerialized.FileType = []string{"txt", "jpg"}
+	fs.User.Policy.OptionsSerialized.FileType = []string{"txt", "jpg"}
 	asserts.False(fs.ValidateExtension(ctx, "1"))
 	asserts.False(fs.ValidateExtension(ctx, "1.jpg.png"))
 	asserts.True(fs.ValidateExtension(ctx, "1.txt"))

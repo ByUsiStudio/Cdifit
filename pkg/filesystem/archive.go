@@ -4,6 +4,11 @@ import (
 	"archive/zip"
 	"context"
 	"fmt"
+	model "github.com/cloudreve/Cloudreve/v3/models"
+	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem/fsctx"
+	"github.com/cloudreve/Cloudreve/v3/pkg/util"
+	"github.com/gin-gonic/gin"
+	"github.com/mholt/archiver/v4"
 	"io"
 	"os"
 	"path"
@@ -11,12 +16,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	model "github.com/cloudreve/Cloudreve/v3/models"
-	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem/fsctx"
-	"github.com/cloudreve/Cloudreve/v3/pkg/util"
-	"github.com/gin-gonic/gin"
-	"github.com/mholt/archiver/v4"
 )
 
 /* ===============
@@ -237,13 +236,6 @@ func (fs *FileSystem) Decompress(ctx context.Context, src, dst, encoding string)
 		// 设置文件偏移量
 		zipFile.Seek(0, io.SeekStart)
 		reader = zipFile
-	}
-
-	// 重设存储策略
-	fs.Policy = &fs.User.Policy
-	err = fs.DispatchHandler()
-	if err != nil {
-		return err
 	}
 
 	var wg sync.WaitGroup

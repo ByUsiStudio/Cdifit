@@ -3,12 +3,11 @@ package task
 import (
 	"context"
 	"encoding/json"
-	"path"
-
 	model "github.com/cloudreve/Cloudreve/v3/models"
 	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem"
 	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem/fsctx"
 	"github.com/cloudreve/Cloudreve/v3/pkg/util"
+	"path"
 )
 
 // ImportTask 导入务
@@ -86,7 +85,6 @@ func (job *ImportTask) Do() {
 	}
 
 	// 创建文件系统
-	job.User.Policy = policy
 	fs, err := filesystem.NewFileSystem(job.User)
 	if err != nil {
 		job.SetErrorMsg(err.Error(), nil)

@@ -2,14 +2,13 @@ package model
 
 import (
 	"encoding/json"
-	"strconv"
-	"testing"
-	"time"
-
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/cloudreve/Cloudreve/v3/pkg/cache"
 	"github.com/jinzhu/gorm"
 	"github.com/stretchr/testify/assert"
+	"strconv"
+	"testing"
+	"time"
 )
 
 func TestGetPolicyByID(t *testing.T) {
@@ -104,7 +103,7 @@ func TestPolicy_GenerateFileName(t *testing.T) {
 		asserts.Equal("123.txt", testPolicy.GenerateFileName(1, "123.txt"))
 
 		testPolicy.Type = "oss"
-		asserts.Equal("origin", testPolicy.GenerateFileName(1, "origin"))
+		asserts.Equal("${filename}", testPolicy.GenerateFileName(1, ""))
 	}
 
 	// 重命名开启
@@ -151,23 +150,11 @@ func TestPolicy_GenerateFileName(t *testing.T) {
 
 		testPolicy.Type = "oss"
 		testPolicy.FileNameRule = "{uid}123{originname}"
-		asserts.Equal("1123123321", testPolicy.GenerateFileName(1, "123321"))
+		asserts.Equal("1123${filename}", testPolicy.GenerateFileName(1, ""))
 
 		testPolicy.Type = "upyun"
 		testPolicy.FileNameRule = "{uid}123{originname}"
-		asserts.Equal("1123123321", testPolicy.GenerateFileName(1, "123321"))
-
-		testPolicy.Type = "qiniu"
-		testPolicy.FileNameRule = "{uid}123{originname}"
-		asserts.Equal("1123123321", testPolicy.GenerateFileName(1, "123321"))
-
-		testPolicy.Type = "local"
-		testPolicy.FileNameRule = "{uid}123{originname}"
-		asserts.Equal("1123", testPolicy.GenerateFileName(1, ""))
-
-		testPolicy.Type = "local"
-		testPolicy.FileNameRule = "{ext}123{uuid}"
-		asserts.Contains(testPolicy.GenerateFileName(1, "123.txt"), ".txt123")
+		asserts.Equal("1123{filename}{.suffix}", testPolicy.GenerateFileName(1, ""))
 	}
 
 }
@@ -178,6 +165,66 @@ func TestPolicy_IsDirectlyPreview(t *testing.T) {
 	asserts.True(policy.IsDirectlyPreview())
 	policy.Type = "remote"
 	asserts.False(policy.IsDirectlyPreview())
+}
+
+func TestPolicy_GetUploadURL(t *testing.T) {
+	asserts := assert.New(t)
+
+	// 本地
+	{
+		cache.Set("setting_siteURL", "http://127.0.0.1", 0)
+		policy := Policy{Type: "local", Server: "http://127.0.0.1"}
+		asserts.Equal("/api/v3/file/upload", policy.GetUploadURL())
+	}
+
+	// 远程
+	{
+		policy := Policy{Type: "remote", Server: "http://127.0.0.1"}
+		asserts.Equal("http://127.0.0.1/api/v3/slave/upload", policy.GetUploadURL())
+	}
+
+	// OSS
+	{
+		policy := Policy{Type: "oss", BaseURL: "base", Server: "http://127.0.0.1"}
+		asserts.Equal("base", policy.GetUploadURL())
+	}
+
+	// 未知
+	{
+		policy := Policy{Type: "unknown", Server: "http://127.0.0.1"}
+		asserts.Equal("http://127.0.0.1", policy.GetUploadURL())
+	}
+
+	// S3 未填写自动生成
+	{
+		policy := Policy{
+			Type:              "s3",
+			Server:            "",
+			BucketName:        "bucket",
+			OptionsSerialized: PolicyOption{Region: "us-east"},
+		}
+		asserts.Equal("https://bucket.s3.us-east.amazonaws.com/", policy.GetUploadURL())
+	}
+
+	// s3 自己指定
+	{
+		policy := Policy{
+			Type:              "s3",
+			Server:            "https://s3.us-east.amazonaws.com/",
+			BucketName:        "bucket",
+			OptionsSerialized: PolicyOption{Region: "us-east"},
+		}
+		asserts.Equal("https://s3.us-east.amazonaws.com/bucket", policy.GetUploadURL())
+	}
+
+}
+
+func TestPolicy_IsPathGenerateNeeded(t *testing.T) {
+	asserts := assert.New(t)
+	policy := Policy{Type: "qiniu"}
+	asserts.True(policy.IsPathGenerateNeeded())
+	policy.Type = "remote"
+	asserts.False(policy.IsPathGenerateNeeded())
 }
 
 func TestPolicy_ClearCache(t *testing.T) {
@@ -204,66 +251,64 @@ func TestPolicy_UpdateAccessKey(t *testing.T) {
 func TestPolicy_Props(t *testing.T) {
 	asserts := assert.New(t)
 	policy := Policy{Type: "onedrive"}
-	policy.OptionsSerialized.PlaceholderWithSize = true
 	asserts.False(policy.IsThumbGenerateNeeded())
-	asserts.False(policy.IsTransitUpload(4))
+	asserts.True(policy.IsPathGenerateNeeded())
+	asserts.True(policy.IsTransitUpload(4))
 	asserts.False(policy.IsTransitUpload(5 * 1024 * 1024))
 	asserts.True(policy.CanStructureBeListed())
-	asserts.True(policy.IsUploadPlaceholderWithSize())
 	policy.Type = "local"
 	asserts.True(policy.IsThumbGenerateNeeded())
+	asserts.True(policy.IsPathGenerateNeeded())
 	asserts.False(policy.CanStructureBeListed())
-	asserts.False(policy.IsUploadPlaceholderWithSize())
-	policy.Type = "remote"
-	asserts.True(policy.IsUploadPlaceholderWithSize())
 }
 
-func TestPolicy_UpdateAccessKeyAndClearCache(t *testing.T) {
-	a := assert.New(t)
-	cache.Set("policy_1331", Policy{}, 3600)
-	p := &Policy{}
-	p.ID = 1331
-	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE(.+)").WithArgs("ak", sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectCommit()
+func TestPolicy_IsThumbExist(t *testing.T) {
+	asserts := assert.New(t)
 
-	a.NoError(p.UpdateAccessKeyAndClearCache("ak"))
-	a.NoError(mock.ExpectationsWereMet())
-	_, ok := cache.Get("policy_1331")
-	a.False(ok)
-}
-
-func TestPolicy_CouldProxyThumb(t *testing.T) {
-	a := assert.New(t)
-	p := &Policy{Type: "local"}
-
-	// local policy
-	{
-		a.False(p.CouldProxyThumb())
+	testCases := []struct {
+		name   string
+		expect bool
+		policy string
+	}{
+		{
+			"1.png",
+			false,
+			"unknown",
+		},
+		{
+			"1.png",
+			false,
+			"local",
+		},
+		{
+			"1.png",
+			true,
+			"cos",
+		},
+		{
+			"1",
+			false,
+			"cos",
+		},
+		{
+			"1.txt.png",
+			true,
+			"cos",
+		},
+		{
+			"1.png.txt",
+			false,
+			"cos",
+		},
+		{
+			"1",
+			true,
+			"onedrive",
+		},
 	}
 
-	// feature not enabled
-	{
-		p.Type = "remote"
-		cache.Set("setting_thumb_proxy_enabled", "0", 0)
-		a.False(p.CouldProxyThumb())
+	for _, testCase := range testCases {
+		policy := Policy{Type: testCase.policy}
+		asserts.Equal(testCase.expect, policy.IsThumbExist(testCase.name))
 	}
-
-	// list not contain current policy
-	{
-		p.ID = 2
-		cache.Set("setting_thumb_proxy_enabled", "1", 0)
-		cache.Set("setting_thumb_proxy_policy", "[1]", 0)
-		a.False(p.CouldProxyThumb())
-	}
-
-	// enabled
-	{
-		p.ID = 2
-		cache.Set("setting_thumb_proxy_enabled", "1", 0)
-		cache.Set("setting_thumb_proxy_policy", "[2]", 0)
-		a.True(p.CouldProxyThumb())
-	}
-
-	cache.Deletes([]string{"thumb_proxy_enabled", "thumb_proxy_policy"}, "setting_")
 }

@@ -1,4 +1,4 @@
-$VERSION = "3.8.3"
+$VERSION = "3.8.4"
 $COMMIT_SHA = $(git rev-parse --short HEAD)
 
 if (Test-Path "build") {

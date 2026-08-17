@@ -3,17 +3,16 @@ package bootstrap
 import (
 	"bufio"
 	"encoding/json"
+	"github.com/cloudreve/Cloudreve/v3/pkg/conf"
+	"github.com/cloudreve/Cloudreve/v3/pkg/util"
+
+	"github.com/gin-contrib/static"
 	"io"
 	"io/fs"
 	"net/http"
 	"path/filepath"
 
 	"github.com/pkg/errors"
-
-	"github.com/cloudreve/Cloudreve/v3/pkg/conf"
-	"github.com/cloudreve/Cloudreve/v3/pkg/util"
-
-	"github.com/gin-contrib/static"
 )
 
 const StaticFolder = "statics"
@@ -22,7 +21,7 @@ type GinFS struct {
 	FS http.FileSystem
 }
 
-type staticVersion struct {
+type version struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
 }
@@ -72,7 +71,7 @@ func InitStatic(statics fs.FS) {
 		return
 	}
 
-	var v staticVersion
+	var v version
 	if err := json.Unmarshal(b, &v); err != nil {
 		util.Log().Warning("Failed to parse version identifier file in static resources: %s", err)
 		return

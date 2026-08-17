@@ -2,14 +2,13 @@ package controllers
 
 import (
 	"context"
-	"path"
-	"strings"
-
 	model "github.com/cloudreve/Cloudreve/v3/models"
 	"github.com/cloudreve/Cloudreve/v3/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v3/pkg/util"
 	"github.com/cloudreve/Cloudreve/v3/service/share"
 	"github.com/gin-gonic/gin"
+	"path"
+	"strings"
 )
 
 // CreateShare 创建分享
@@ -173,6 +172,17 @@ func GetShareDocPreview(c *gin.Context) {
 	}
 }
 
+// SaveShare 转存他人分享
+func SaveShare(c *gin.Context) {
+	var service share.Service
+	if err := c.ShouldBindJSON(&service); err == nil {
+		res := service.SaveToMyFile(c)
+		c.JSON(200, res)
+	} else {
+		c.JSON(200, ErrorResponse(err))
+	}
+}
+
 // ListSharedFolder 列出分享的目录下的对象
 func ListSharedFolder(c *gin.Context) {
 	var service share.Service
@@ -230,6 +240,17 @@ func GetUserShare(c *gin.Context) {
 	var service share.ShareUserGetService
 	if err := c.ShouldBindQuery(&service); err == nil {
 		res := service.Get(c)
+		c.JSON(200, res)
+	} else {
+		c.JSON(200, ErrorResponse(err))
+	}
+}
+
+// ReportShare 举报分享
+func ReportShare(c *gin.Context) {
+	var service share.ShareReportService
+	if err := c.ShouldBindJSON(&service); err == nil {
+		res := service.Report(c)
 		c.JSON(200, res)
 	} else {
 		c.JSON(200, ErrorResponse(err))

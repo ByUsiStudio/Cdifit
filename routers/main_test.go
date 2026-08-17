@@ -2,12 +2,11 @@ package routers
 
 import (
 	"database/sql"
-	"testing"
-
 	"github.com/DATA-DOG/go-sqlmock"
 	model "github.com/cloudreve/Cloudreve/v3/models"
 	"github.com/gin-gonic/gin"
 	"github.com/jinzhu/gorm"
+	"testing"
 )
 
 var mock sqlmock.Sqlmock

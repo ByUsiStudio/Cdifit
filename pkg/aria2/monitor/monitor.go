@@ -4,10 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"path/filepath"
-	"strconv"
-	"time"
-
+	"fmt"
 	model "github.com/cloudreve/Cloudreve/v3/models"
 	"github.com/cloudreve/Cloudreve/v3/pkg/aria2/common"
 	"github.com/cloudreve/Cloudreve/v3/pkg/aria2/rpc"
@@ -17,6 +14,9 @@ import (
 	"github.com/cloudreve/Cloudreve/v3/pkg/mq"
 	"github.com/cloudreve/Cloudreve/v3/pkg/task"
 	"github.com/cloudreve/Cloudreve/v3/pkg/util"
+	"path/filepath"
+	"strconv"
+	"time"
 )
 
 // Monitor 离线下载状态监控
@@ -52,6 +52,7 @@ func NewMonitor(task *model.Download, pool cluster.Pool, mqClient mq.MQ) {
 // Loop 开启监控循环
 func (monitor *Monitor) Loop(mqClient mq.MQ) {
 	defer mqClient.Unsubscribe(monitor.Task.GID, monitor.notifier)
+	fmt.Println(cluster.Default)
 
 	// 首次循环立即更新
 	interval := 50 * time.Millisecond
@@ -189,6 +190,10 @@ func (monitor *Monitor) ValidateFile() error {
 		return err
 	}
 	defer fs.Recycle()
+
+	if err := fs.SetPolicyFromPath(monitor.Task.Dst); err != nil {
+		return fmt.Errorf("failed to switch policy to target dir: %w", err)
+	}
 
 	// 创建上下文环境
 	file := &fsctx.FileStream{

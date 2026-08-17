@@ -2,15 +2,15 @@ package admin
 
 import (
 	"encoding/gob"
-	"time"
-
 	model "github.com/cloudreve/Cloudreve/v3/models"
 	"github.com/cloudreve/Cloudreve/v3/pkg/cache"
 	"github.com/cloudreve/Cloudreve/v3/pkg/conf"
 	"github.com/cloudreve/Cloudreve/v3/pkg/email"
 	"github.com/cloudreve/Cloudreve/v3/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v3/pkg/thumb"
+	"github.com/cloudreve/Cloudreve/v3/pkg/vol"
 	"github.com/gin-gonic/gin"
+	"time"
 )
 
 func init() {
@@ -144,6 +144,39 @@ func (service *NoParamService) Summary() serializer.Response {
 	return serializer.Response{
 		Data: resp,
 	}
+}
+
+// VOL 授权管理服务
+type VolService struct {
+}
+
+// Sync 同步 VOL 授权
+func (s *VolService) Sync() serializer.Response {
+	volClient := vol.New(vol.ClientSecret)
+	content, signature, err := volClient.Sync()
+	if err != nil {
+		return serializer.Err(serializer.CodeInternalSetting, err.Error(), err)
+	}
+
+	subService := &BatchSettingChangeService{
+		Options: []SettingChangeService{
+			{
+				Key:   "vol_content",
+				Value: content,
+			},
+			{
+				Key:   "vol_signature",
+				Value: signature,
+			},
+		},
+	}
+
+	res := subService.Change()
+	if res.Code != 0 {
+		return res
+	}
+
+	return serializer.Response{Data: content}
 }
 
 // ThumbGeneratorTestService 缩略图生成测试服务

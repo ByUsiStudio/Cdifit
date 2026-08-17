@@ -80,7 +80,10 @@ func (service *PolicyService) Delete() serializer.Response {
 	// 检查用户组使用
 	var groups []model.Group
 	model.DB.Model(&model.Group{}).Where(
-		"policies like ?",
+		"policies like ?  OR policies like ? OR policies like ? OR policies like ?",
+		fmt.Sprintf("[%d,%%", service.ID),
+		fmt.Sprintf("%%,%d]", service.ID),
+		fmt.Sprintf("%%,%d,%%", service.ID),
 		fmt.Sprintf("%%[%d]%%", service.ID),
 	).Find(&groups)
 
@@ -169,6 +172,7 @@ func (service *PolicyService) AddCORS() serializer.Response {
 		if err != nil {
 			return serializer.Err(serializer.CodeAddCORS, "", err)
 		}
+
 		if err := handler.CORS(); err != nil {
 			return serializer.Err(serializer.CodeAddCORS, "", err)
 		}
@@ -185,7 +189,6 @@ func (service *PolicyService) AddCORS() serializer.Response {
 				},
 			}),
 		}
-
 		if err := handler.CORS(); err != nil {
 			return serializer.Err(serializer.CodeAddCORS, "", err)
 		}

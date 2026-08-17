@@ -6,15 +6,14 @@ package webdav
 
 import (
 	"context"
+	model "github.com/cloudreve/Cloudreve/v3/models"
+	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem"
+	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem/fsctx"
 	"net/http"
 	"path"
 	"path/filepath"
 	"strconv"
 	"time"
-
-	model "github.com/cloudreve/Cloudreve/v3/models"
-	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem"
-	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem/fsctx"
 )
 
 // slashClean is equivalent to but slightly more efficient than
@@ -56,6 +55,12 @@ func updateCopyMoveModtime(req *http.Request, fs *filesystem.FileSystem, dst str
 // See section 9.9.4 for when various HTTP status codes apply.
 func moveFiles(ctx context.Context, fs *filesystem.FileSystem, src FileInfo, dst string, overwrite bool) (status int, err error) {
 
+	if overwrite {
+		if err := _checkOverwriteFile(ctx, fs, src, dst); err != nil {
+			return http.StatusInternalServerError, err
+		}
+	}
+
 	var (
 		fileIDs   []uint
 		folderIDs []uint
@@ -64,12 +69,6 @@ func moveFiles(ctx context.Context, fs *filesystem.FileSystem, src FileInfo, dst
 		folderIDs = []uint{src.(*model.Folder).ID}
 	} else {
 		fileIDs = []uint{src.(*model.File).ID}
-	}
-
-	if overwrite {
-		if err := _checkOverwriteFile(ctx, fs, src, dst); err != nil {
-			return http.StatusInternalServerError, err
-		}
 	}
 
 	// 判断是否需要移动
@@ -106,17 +105,16 @@ func copyFiles(ctx context.Context, fs *filesystem.FileSystem, src FileInfo, dst
 	}
 	recursion++
 
-	var (
-		fileIDs   []uint
-		folderIDs []uint
-	)
-
 	if overwrite {
 		if err := _checkOverwriteFile(ctx, fs, src, dst); err != nil {
 			return http.StatusInternalServerError, err
 		}
 	}
 
+	var (
+		fileIDs   []uint
+		folderIDs []uint
+	)
 	if src.IsDir() {
 		folderIDs = []uint{src.(*model.Folder).ID}
 	} else {

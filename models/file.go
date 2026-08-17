@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem/fsctx"
+	"github.com/cloudreve/Cloudreve/v3/pkg/util"
+	"github.com/jinzhu/gorm"
 	"path"
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/cloudreve/Cloudreve/v3/pkg/util"
-	"github.com/jinzhu/gorm"
 )
 
 // File 文件
@@ -388,6 +388,20 @@ func (file *File) UpdateSourceName(value string) error {
 	}).Error
 }
 
+// Relocate 更新文件的物理指向
+func (file *File) Relocate(src string, policyID uint) error {
+	file.Policy = Policy{}
+	if err := file.resetThumb(); err != nil {
+		return err
+	}
+
+	return DB.Model(&file).Set("gorm:association_autoupdate", false).Updates(map[string]interface{}{
+		"source_name": src,
+		"policy_id":   policyID,
+		"metadata":    file.Metadata,
+	}).Error
+}
+
 func (file *File) PopChunkToFile(lastModified *time.Time, picInfo string) error {
 	file.UploadSessionID = nil
 	if lastModified != nil {
@@ -457,6 +471,49 @@ func (file *File) IsDir() bool {
 
 func (file *File) GetPosition() string {
 	return file.Position
+}
+
+/*
+	实现 filesystem.FileHeader 接口
+*/
+
+// Read 实现 io.Reader
+func (file *File) Read(p []byte) (n int, err error) {
+	return 0, errors.New("noe supported")
+}
+
+// Close 实现io.Closer
+func (file *File) Close() error {
+	return errors.New("noe supported")
+}
+
+// Seeker 实现io.Seeker
+func (file *File) Seek(offset int64, whence int) (int64, error) {
+	return 0, errors.New("noe supported")
+}
+
+func (file *File) Info() *fsctx.UploadTaskInfo {
+	return &fsctx.UploadTaskInfo{
+		Size:            file.Size,
+		FileName:        file.Name,
+		VirtualPath:     file.Position,
+		Mode:            0,
+		Metadata:        file.MetadataSerialized,
+		LastModified:    &file.UpdatedAt,
+		SavePath:        file.SourceName,
+		UploadSessionID: file.UploadSessionID,
+	}
+}
+
+func (file *File) SetSize(size uint64) {
+	file.Size = size
+}
+
+func (file *File) SetModel(newFile interface{}) {
+}
+
+func (file *File) Seekable() bool {
+	return false
 }
 
 // ShouldLoadThumb returns if file explorer should try to load thumbnail for this file.

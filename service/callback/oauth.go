@@ -3,7 +3,6 @@ package callback
 import (
 	"context"
 	"fmt"
-
 	model "github.com/cloudreve/Cloudreve/v3/models"
 	"github.com/cloudreve/Cloudreve/v3/pkg/cache"
 	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem/driver/googledrive"

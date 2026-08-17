@@ -2,12 +2,11 @@ package task
 
 import (
 	"errors"
-	"testing"
-
 	"github.com/DATA-DOG/go-sqlmock"
 	model "github.com/cloudreve/Cloudreve/v3/models"
 	"github.com/stretchr/testify/assert"
 	testMock "github.com/stretchr/testify/mock"
+	"testing"
 )
 
 func TestRecord(t *testing.T) {

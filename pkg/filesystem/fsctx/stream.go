@@ -2,7 +2,7 @@ package fsctx
 
 import (
 	"errors"
-	"github.com/HFO4/aliyun-oss-go-sdk/oss"
+	"github.com/abslant/mime"
 	"io"
 	"time"
 )
@@ -37,7 +37,7 @@ func (u *UploadTaskInfo) DetectMimeType() string {
 		return u.MimeType
 	}
 
-	return oss.TypeByExtension(u.FileName)
+	return mime.TypeByExtension(u.FileName)
 }
 
 // FileHeader 上传来的文件数据处理器

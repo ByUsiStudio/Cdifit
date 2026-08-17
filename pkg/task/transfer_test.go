@@ -2,12 +2,11 @@ package task
 
 import (
 	"errors"
-	"testing"
-
 	"github.com/DATA-DOG/go-sqlmock"
 	model "github.com/cloudreve/Cloudreve/v3/models"
 	"github.com/jinzhu/gorm"
 	"github.com/stretchr/testify/assert"
+	"testing"
 )
 
 func TestTransferTask_Props(t *testing.T) {

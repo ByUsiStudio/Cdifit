@@ -3,11 +3,10 @@ package cache
 import (
 	"encoding/gob"
 	"fmt"
+	"github.com/cloudreve/Cloudreve/v3/pkg/util"
 	"os"
 	"sync"
 	"time"
-
-	"github.com/cloudreve/Cloudreve/v3/pkg/util"
 )
 
 // MemoStore 内存存储驱动

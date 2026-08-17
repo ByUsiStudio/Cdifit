@@ -1,10 +1,9 @@
 package authn
 
 import (
-	"testing"
-
 	"github.com/cloudreve/Cloudreve/v3/pkg/cache"
 	"github.com/stretchr/testify/assert"
+	"testing"
 )
 
 func TestInit(t *testing.T) {

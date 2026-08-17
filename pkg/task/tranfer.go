@@ -4,15 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path"
-	"path/filepath"
-	"strings"
-
 	model "github.com/cloudreve/Cloudreve/v3/models"
 	"github.com/cloudreve/Cloudreve/v3/pkg/cluster"
 	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem"
 	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem/fsctx"
 	"github.com/cloudreve/Cloudreve/v3/pkg/util"
+	"path"
+	"path/filepath"
+	"strings"
 )
 
 // TransferTask 文件中转任务
@@ -93,6 +92,7 @@ func (job *TransferTask) Do() {
 		job.SetErrorMsg(err.Error(), nil)
 		return
 	}
+	defer fs.Recycle()
 
 	successCount := 0
 	errorList := make([]string, 0, len(job.TaskProps.Src))
@@ -115,6 +115,7 @@ func (job *TransferTask) Do() {
 			}
 
 			// 切换为从机节点处理上传
+			fs.SetPolicyFromPath(path.Dir(dst))
 			fs.SwitchToSlaveHandler(node)
 			err = fs.UploadFromStream(context.Background(), &fsctx.FileStream{
 				File:        nil,

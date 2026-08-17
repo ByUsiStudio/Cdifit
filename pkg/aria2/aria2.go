@@ -3,10 +3,6 @@ package aria2
 import (
 	"context"
 	"fmt"
-	"net/url"
-	"sync"
-	"time"
-
 	model "github.com/cloudreve/Cloudreve/v3/models"
 	"github.com/cloudreve/Cloudreve/v3/pkg/aria2/common"
 	"github.com/cloudreve/Cloudreve/v3/pkg/aria2/monitor"
@@ -14,6 +10,9 @@ import (
 	"github.com/cloudreve/Cloudreve/v3/pkg/balancer"
 	"github.com/cloudreve/Cloudreve/v3/pkg/cluster"
 	"github.com/cloudreve/Cloudreve/v3/pkg/mq"
+	"net/url"
+	"sync"
+	"time"
 )
 
 // Instance 默认使用的Aria2处理实例

@@ -2,9 +2,8 @@ package filesystem
 
 import (
 	"context"
-	"strings"
-
 	"github.com/cloudreve/Cloudreve/v3/pkg/util"
+	"strings"
 )
 
 /* ==========

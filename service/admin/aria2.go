@@ -4,13 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	model "github.com/cloudreve/Cloudreve/v3/models"
-	"net/url"
-	"time"
-
 	"github.com/cloudreve/Cloudreve/v3/pkg/aria2"
 	"github.com/cloudreve/Cloudreve/v3/pkg/auth"
 	"github.com/cloudreve/Cloudreve/v3/pkg/request"
 	"github.com/cloudreve/Cloudreve/v3/pkg/serializer"
+	"net/url"
+	"time"
 )
 
 // Aria2TestService aria2连接测试服务

@@ -3,11 +3,10 @@ package cache
 import (
 	"bytes"
 	"encoding/gob"
-	"strconv"
-	"time"
-
 	"github.com/cloudreve/Cloudreve/v3/pkg/util"
 	"github.com/gomodule/redigo/redis"
+	"strconv"
+	"time"
 )
 
 // RedisStore redis存储驱动

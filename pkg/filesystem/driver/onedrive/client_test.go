@@ -1,10 +1,9 @@
 package onedrive
 
 import (
-	"testing"
-
 	model "github.com/cloudreve/Cloudreve/v3/models"
 	"github.com/stretchr/testify/assert"
+	"testing"
 )
 
 func TestNewClient(t *testing.T) {

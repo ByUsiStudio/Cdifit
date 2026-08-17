@@ -5,21 +5,20 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	model "github.com/cloudreve/Cloudreve/v3/models"
+	"github.com/cloudreve/Cloudreve/v3/pkg/cache"
+	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem"
+	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem/fsctx"
+	"github.com/cloudreve/Cloudreve/v3/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v3/pkg/util"
+	"github.com/cloudreve/Cloudreve/v3/pkg/wopi"
+	"github.com/gin-gonic/gin"
 	"io/ioutil"
 	"net/http"
 	"net/url"
 	"path"
 	"strconv"
 	"strings"
-
-	model "github.com/cloudreve/Cloudreve/v3/models"
-	"github.com/cloudreve/Cloudreve/v3/pkg/cache"
-	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem"
-	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem/fsctx"
-	"github.com/cloudreve/Cloudreve/v3/pkg/serializer"
-	"github.com/cloudreve/Cloudreve/v3/pkg/wopi"
-	"github.com/gin-gonic/gin"
 )
 
 // SingleFileService 对单文件进行操作的五福，path为文件完整路径
@@ -56,6 +55,9 @@ func (service *SingleFileService) Create(c *gin.Context) serializer.Response {
 	}
 	defer fs.Recycle()
 
+	baseDir := path.Dir(service.Path)
+	fs.SetPolicyFromPath(baseDir)
+
 	// 上下文
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -68,7 +70,7 @@ func (service *SingleFileService) Create(c *gin.Context) serializer.Response {
 	err = fs.Upload(ctx, &fsctx.FileStream{
 		File:        ioutil.NopCloser(strings.NewReader("")),
 		Size:        0,
-		VirtualPath: path.Dir(service.Path),
+		VirtualPath: baseDir,
 		Name:        path.Base(service.Path),
 	})
 	if err != nil {
@@ -197,7 +199,7 @@ func (service *FileIDService) CreateDocPreviewSession(ctx context.Context, c *gi
 	// 创建文件系统
 	fs, err := filesystem.NewFileSystemFromContext(c)
 	if err != nil {
-		return serializer.Err(serializer.CodePolicyNotAllowed, err.Error(), err)
+		return serializer.Err(serializer.CodeCreateFSError, "", err)
 	}
 	defer fs.Recycle()
 
@@ -227,14 +229,8 @@ func (service *FileIDService) CreateDocPreviewSession(ctx context.Context, c *gi
 		return serializer.Err(serializer.CodeNotSet, err.Error(), err)
 	}
 
-	// For newer version of Cloudreve - Local Policy
-	// When do not use a cdn, the downloadURL withouts hosts, like "/api/v3/file/download/xxx"
 	if strings.HasPrefix(downloadURL, "/") {
-		downloadURI, err := url.Parse(downloadURL)
-		if err != nil {
-			return serializer.Err(serializer.CodeNotSet, err.Error(), err)
-		}
-		downloadURL = model.GetSiteURL().ResolveReference(downloadURI).String()
+		downloadURL = path.Join(model.GetSiteURL().String(), downloadURL)
 	}
 
 	var resp serializer.DocPreviewSession

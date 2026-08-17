@@ -1,10 +1,9 @@
 package email
 
 import (
-	"sync"
-
 	model "github.com/cloudreve/Cloudreve/v3/models"
 	"github.com/cloudreve/Cloudreve/v3/pkg/util"
+	"sync"
 )
 
 // Client 默认的邮件发送客户端

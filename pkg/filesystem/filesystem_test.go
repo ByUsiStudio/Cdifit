@@ -1,19 +1,18 @@
 package filesystem
 
 import (
+	"github.com/DATA-DOG/go-sqlmock"
+	model "github.com/cloudreve/Cloudreve/v3/models"
+	"github.com/cloudreve/Cloudreve/v3/pkg/cache"
 	"github.com/cloudreve/Cloudreve/v3/pkg/cluster"
-	"github.com/cloudreve/Cloudreve/v3/pkg/conf"
+	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem/driver/local"
+	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem/driver/remote"
 	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem/driver/shadow/masterinslave"
 	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem/driver/shadow/slaveinmaster"
 	"github.com/cloudreve/Cloudreve/v3/pkg/serializer"
-	"net/http/httptest"
-
-	"github.com/DATA-DOG/go-sqlmock"
-	model "github.com/cloudreve/Cloudreve/v3/models"
-	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem/driver/local"
-	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem/driver/remote"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
+	"net/http/httptest"
 
 	"testing"
 )
@@ -36,7 +35,7 @@ func TestNewFileSystem(t *testing.T) {
 	fs, err = NewFileSystem(&user)
 	asserts.NoError(err)
 	asserts.NotNil(fs.Handler)
-	asserts.IsType(&remote.Driver{}, fs.Handler)
+	asserts.IsType(remote.Driver{}, fs.Handler)
 
 	user.Policy.Type = "unknown"
 	fs, err = NewFileSystem(&user)
@@ -64,10 +63,9 @@ func TestNewFileSystemFromContext(t *testing.T) {
 func TestDispatchHandler(t *testing.T) {
 	asserts := assert.New(t)
 	fs := &FileSystem{
-		User: &model.User{},
-		Policy: &model.Policy{
+		User: &model.User{Policy: model.Policy{
 			Type: "local",
-		},
+		}},
 	}
 
 	// 未指定，使用用户默认
@@ -96,7 +94,7 @@ func TestDispatchHandler(t *testing.T) {
 	err = fs.DispatchHandler()
 	asserts.NoError(err)
 
-	fs.Policy = &model.Policy{Type: "oss", Server: "https://s.com", BucketName: "1234"}
+	fs.Policy = &model.Policy{Type: "oss"}
 	err = fs.DispatchHandler()
 	asserts.NoError(err)
 
@@ -141,6 +139,23 @@ func TestNewFileSystemFromCallback(t *testing.T) {
 		asserts.Error(err)
 	}
 
+	// 找不到上传策略
+	{
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Set("user", &model.User{
+			Policy: model.Policy{
+				Type: "local",
+			},
+		})
+		c.Set("callbackSession", &serializer.UploadSession{PolicyID: 138})
+		cache.Deletes([]string{"138"}, "policy_")
+		mock.ExpectQuery("SELECT(.+)").WillReturnRows(sqlmock.NewRows([]string{"id"}))
+		fs, err := NewFileSystemFromCallback(c)
+		asserts.NoError(mock.ExpectationsWereMet())
+		asserts.Nil(fs)
+		asserts.Error(err)
+	}
+
 	// 成功
 	{
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
@@ -149,8 +164,11 @@ func TestNewFileSystemFromCallback(t *testing.T) {
 				Type: "local",
 			},
 		})
-		c.Set(UploadSessionCtx, &serializer.UploadSession{Policy: model.Policy{Type: "local"}})
+		c.Set("callbackSession", &serializer.UploadSession{PolicyID: 138})
+		cache.Deletes([]string{"138"}, "policy_")
+		mock.ExpectQuery("SELECT(.+)").WillReturnRows(sqlmock.NewRows([]string{"id", "type", "options"}).AddRow(138, "local", "{}"))
 		fs, err := NewFileSystemFromCallback(c)
+		asserts.NoError(mock.ExpectationsWereMet())
 		asserts.NotNil(fs)
 		asserts.NoError(err)
 	}
@@ -214,16 +232,6 @@ func TestNewAnonymousFileSystem(t *testing.T) {
 		asserts.NoError(mock.ExpectationsWereMet())
 		asserts.Error(err)
 		asserts.Nil(fs)
-	}
-
-	// 从机
-	{
-		conf.SystemConfig.Mode = "slave"
-		fs, err := NewAnonymousFileSystem()
-		asserts.NoError(mock.ExpectationsWereMet())
-		asserts.NoError(err)
-		asserts.NotNil(fs)
-		asserts.NotNil(fs.Handler)
 	}
 }
 

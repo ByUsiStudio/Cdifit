@@ -92,7 +92,7 @@ func (r *ReCAPTCHA) Verify(challengeResponse string) error {
 
 // VerifyOption verification options expected for the challenge
 type VerifyOption struct {
-	Threshold      float32 // ignored in v2 recaptcha
+	Threshold       float32 // ignored in v2 recaptcha
 	Action         string  // ignored in v2 recaptcha
 	Hostname       string
 	ApkPackageName string

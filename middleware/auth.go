@@ -77,6 +77,24 @@ func AuthRequired() gin.HandlerFunc {
 	}
 }
 
+// PhoneRequired 需要绑定手机
+// TODO 有bug
+func PhoneRequired() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if model.IsTrueVal(model.GetSettingByName("phone_required")) &&
+			model.IsTrueVal(model.GetSettingByName("phone_enabled")) {
+			user, _ := c.Get("user")
+			if user.(*model.User).Phone != "" {
+				// TODO 忽略管理员
+				c.Next()
+				return
+			}
+		}
+
+		c.Next()
+	}
+}
+
 // WebDAVAuth 验证WebDAV登录及权限
 func WebDAVAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {

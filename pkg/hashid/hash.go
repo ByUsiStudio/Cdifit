@@ -2,10 +2,10 @@ package hashid
 
 import (
 	"errors"
-
+	"github.com/cloudreve/Cloudreve/v3/bootstrap/constant"
 	"github.com/cloudreve/Cloudreve/v3/pkg/conf"
-	"github.com/speps/go-hashids"
 )
+import "github.com/speps/go-hashids"
 
 // ID类型
 const (
@@ -63,7 +63,7 @@ func HashID(id uint, t int) string {
 // DecodeHashID 计算HashID对应的数据库ID
 func DecodeHashID(id string, t int) (uint, error) {
 	v, _ := HashDecode(id)
-	if len(v) != 2 || v[1] != t {
+	if len(v) != 2 || v[1] != constant.HashIDTable[t] {
 		return 0, ErrTypeNotMatch
 	}
 	return uint(v[0]), nil

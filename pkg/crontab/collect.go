@@ -2,15 +2,14 @@ package crontab
 
 import (
 	"context"
-	"os"
-	"path/filepath"
-	"strings"
-	"time"
-
 	model "github.com/cloudreve/Cloudreve/v3/models"
 	"github.com/cloudreve/Cloudreve/v3/pkg/cache"
 	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem"
 	"github.com/cloudreve/Cloudreve/v3/pkg/util"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
 )
 
 func garbageCollect() {

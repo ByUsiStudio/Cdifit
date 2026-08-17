@@ -1,10 +1,9 @@
 package task
 
 import (
-	"testing"
-
 	model "github.com/cloudreve/Cloudreve/v3/models"
 	"github.com/stretchr/testify/assert"
+	"testing"
 )
 
 type MockJob struct {

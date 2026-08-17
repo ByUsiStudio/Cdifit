@@ -10,7 +10,7 @@ import { filePath, isMac } from "../../utils";
 import API, { getBaseURL } from "../../middleware/Api";
 import { pathJoin, trimPrefix } from "../../component/Uploader/core/utils";
 import { getPreviewPath, walk } from "../../utils/api";
-import { askForOption } from "./async";
+import { askForOption, trySharePurchase } from "./async";
 import Auth from "../../middleware/Auth";
 import { encodingRequired, isPreviewable } from "../../config";
 import { push } from "connected-react-router";
@@ -33,7 +33,6 @@ import {
     saveFileToFileSystemDirectory,
     verifyFileSystemRWPermission,
 } from "../../utils/filesystem";
-import { sortMethodFuncs } from "../../component/FileManager/Sort";
 
 export interface ActionSetFileList extends AnyAction {
     type: "SET_FILE_LIST";
@@ -112,6 +111,42 @@ export const setShiftSelectedIds = (shiftSelectedIds: any) => {
         type: "SET_SHIFT_SELECTED_IDS",
         shiftSelectedIds,
     };
+};
+
+type SortFunc = (a: CloudreveFile, b: CloudreveFile) => number;
+export const sortMethodFuncs: Record<SortMethod, SortFunc> = {
+    sizePos: (a: CloudreveFile, b: CloudreveFile) => {
+        return a.size - b.size;
+    },
+    sizeRes: (a: CloudreveFile, b: CloudreveFile) => {
+        return b.size - a.size;
+    },
+    namePos: (a: CloudreveFile, b: CloudreveFile) => {
+        return a.name.localeCompare(
+            b.name,
+            navigator.languages[0] || navigator.language,
+            { numeric: true, ignorePunctuation: true }
+        );
+    },
+    nameRev: (a: CloudreveFile, b: CloudreveFile) => {
+        return b.name.localeCompare(
+            a.name,
+            navigator.languages[0] || navigator.language,
+            { numeric: true, ignorePunctuation: true }
+        );
+    },
+    timePos: (a: CloudreveFile, b: CloudreveFile) => {
+        return Date.parse(a.create_date) - Date.parse(b.create_date);
+    },
+    timeRev: (a: CloudreveFile, b: CloudreveFile) => {
+        return Date.parse(b.create_date) - Date.parse(a.create_date);
+    },
+    modifyTimePos: (a: CloudreveFile, b: CloudreveFile) => {
+        return Date.parse(a.date) - Date.parse(b.date);
+    },
+    modifyTimeRev: (a: CloudreveFile, b: CloudreveFile) => {
+        return Date.parse(b.date) - Date.parse(a.date);
+    },
 };
 
 export const selectAll = (): ThunkAction<any, any, any, any> => {
@@ -270,6 +305,13 @@ export const startDownload = (
         }
 
         dispatch(changeContextMenu("file", false));
+
+        try {
+            await dispatch(trySharePurchase(share));
+        } catch (e) {
+            return;
+        }
+
         dispatch(openLoadingDialog(i18next.t("fileManager.preparingDownload")));
         try {
             const res = await getDownloadURL(file ? file : share);
@@ -287,9 +329,11 @@ export const startBatchDownload = (
 ): ThunkAction<any, any, any, any> => {
     return async (dispatch, getState): Promise<void> => {
         dispatch(changeContextMenu("file", false));
-        const {
-            explorer: { selected, fileList, dirList },
-        } = getState();
+        try {
+            await dispatch(trySharePurchase(share));
+        } catch (e) {
+            return;
+        }
 
         const user = Auth.GetUser();
         if (user.group.allowArchiveDownload) {
@@ -329,6 +373,10 @@ export const startBatchDownload = (
                 return;
             }
         }
+
+        const {
+            explorer: { selected, fileList, dirList },
+        } = getState();
 
         dispatch(openLoadingDialog(i18next.t("modals.listingFiles")));
 
@@ -1089,9 +1137,9 @@ export const openParentFolder = (): ThunkAction<any, any, any, any> => {
         dispatch(openLoadingDialog(i18next.t("modals.processing")));
         API.get(
             "/object/property/" +
-            selected[0].id +
-            "?trace_root=true&is_folder=" +
-            (selected[0].type === "dir").toString()
+                selected[0].id +
+                "?trace_root=true&is_folder=" +
+                (selected[0].type === "dir").toString()
         )
             .then((response) => {
                 const path =

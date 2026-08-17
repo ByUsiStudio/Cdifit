@@ -1,5 +1,4 @@
 # Binaries for programs and plugins
-cloudreve
 *.exe
 *.exe~
 *.dll
@@ -31,5 +30,3 @@ conf/conf.ini
 .vscode/
 
 dist/
-
-/build/

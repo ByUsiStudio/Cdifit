@@ -1,13 +1,12 @@
 package middleware
 
 import (
-	"net/http"
-	"net/http/httptest"
-	"testing"
-
 	"github.com/cloudreve/Cloudreve/v3/pkg/util"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
+	"net/http"
+	"net/http/httptest"
+	"testing"
 )
 
 func TestMockHelper(t *testing.T) {

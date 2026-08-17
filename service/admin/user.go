@@ -2,11 +2,10 @@ package admin
 
 import (
 	"context"
-	"strings"
-
 	model "github.com/cloudreve/Cloudreve/v3/models"
 	"github.com/cloudreve/Cloudreve/v3/pkg/filesystem"
 	"github.com/cloudreve/Cloudreve/v3/pkg/serializer"
+	"strings"
 )
 
 // AddUserService 用户添加服务
@@ -72,6 +71,12 @@ func (service *UserBatchService) Delete() serializer.Response {
 		model.DB.Where("user_id = ?", uid).Delete(&model.Download{})
 		model.DB.Where("user_id = ?", uid).Delete(&model.Task{})
 
+		// 删除订单记录
+		model.DB.Where("user_id = ?", uid).Delete(&model.Order{})
+
+		// 删除容量包
+		model.DB.Where("user_id = ?", uid).Delete(&model.StoragePack{})
+
 		// 删除标签
 		model.DB.Where("user_id = ?", uid).Delete(&model.Tag{})
 
@@ -109,16 +114,12 @@ func (service *AddUserService) Add() serializer.Response {
 		user.Email = service.User.Email
 		user.GroupID = service.User.GroupID
 		user.Status = service.User.Status
+		user.Score = service.User.Score
 		user.TwoFactor = service.User.TwoFactor
 
 		// 检查愚蠢操作
-		if user.ID == 1 {
-			if user.GroupID != 1 {
-				return serializer.Err(serializer.CodeChangeGroupForDefaultUser, "", nil)
-			}
-			if user.Status != model.Active {
-				return serializer.Err(serializer.CodeInvalidActionOnDefaultUser, "", nil)
-			}
+		if user.ID == 1 && user.GroupID != 1 {
+			return serializer.Err(serializer.CodeChangeGroupForDefaultUser, "", nil)
 		}
 
 		if err := model.DB.Save(&user).Error; err != nil {
