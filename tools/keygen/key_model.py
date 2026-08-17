@@ -169,6 +169,8 @@ class _Reader:
                 self._load_message()
                 if not self.buf:
                     return -1
+            if DEBUG:
+                print("   _ts(buf head)=%s" % self.buf[:8].hex())
             idv = self._sint_buf()
             if idv >= 0:
                 return idv
@@ -178,9 +180,6 @@ class _Reader:
                 # already known (won't happen for our produced stream)
                 pass
             self._recv_type(typ)
-            if self.buf and not is_interface:
-                # our produced stream leaves the value in the next message
-                pass
             if not self.buf and is_interface:
                 self._load_message()
 
@@ -262,6 +261,9 @@ class _Reader:
             out = {}
             for _ in range(cnt):
                 k = self._decode_value(key_id)
+                if DEBUG:
+                    print("   map key: %r  remaining: %s"
+                          % (k, self.buf[:10].hex()))
                 v = self._decode_value(elem_id)
                 out[k] = v
             return out
