@@ -136,6 +136,34 @@ class AES256:
                 out[4 * c + r] = state[r][c]
         return bytes(out)
 
+    def _inv_sub_bytes(self, state):
+        for row in range(4):
+            for c in range(4):
+                state[row][c] = _RBOX[state[row][c]]
+
+    def _inv_add_round_key(self, state, r):
+        for row in range(4):
+            for c in range(4):
+                state[row][c] ^= self._rk[r][row][c]
+
+    def decrypt_block_raw(self, block: bytes) -> bytes:
+        """AES-256 decrypt one block (no IV XOR, no padding)."""
+        state = [[block[4 * c + r] for c in range(4)] for r in range(4)]
+        self._inv_add_round_key(state, _NR)
+        for r in range(_NR - 1, 0, -1):
+            _inv_shift_rows(state)
+            self._inv_sub_bytes(state)
+            self._inv_add_round_key(state, r)
+            _inv_mix_columns(state)
+        _inv_shift_rows(state)
+        self._inv_sub_bytes(state)
+        self._inv_add_round_key(state, 0)
+        out = bytearray(16)
+        for c in range(4):
+            for r in range(4):
+                out[4 * c + r] = state[r][c]
+        return bytes(out)
+
 def xtime(a: int) -> int:
     s = (a << 1) & 0xFF
     if a & 0x80:
@@ -167,6 +195,54 @@ def aes_256_cbc_encrypt(plain: bytes, key: bytes, iv: bytes) -> bytes:
         out += enc
         prev = enc
     return bytes(out)
+
+
+def _inv_mix_columns(state):
+    tb = 0x0B
+    for c in range(4):
+        a = [state[r][c] for r in range(4)]
+        state[0][c] = (mul(a[0], 0x0E) ^ mul(a[1], 0x0B) ^ mul(a[2], 0x0D)
+                       ^ mul(a[3], 0x09))
+        state[1][c] = (mul(a[0], 0x09) ^ mul(a[1], 0x0E) ^ mul(a[2], 0x0B)
+                       ^ mul(a[3], 0x0D))
+        state[2][c] = (mul(a[0], 0x0D) ^ mul(a[1], 0x09) ^ mul(a[2], 0x0E)
+                       ^ mul(a[3], 0x0B))
+        state[3][c] = (mul(a[0], 0x0B) ^ mul(a[1], 0x0D) ^ mul(a[2], 0x09)
+                       ^ mul(a[3], 0x0E))
+
+
+def mul(x, y):
+    """Galois field GF(2^8) multiplication with AES reduction poly 0x11B."""
+    r = 0
+    for _ in range(8):
+        if y & 1:
+            r ^= x
+        h = x & 0x80
+        x = (x << 1) & 0xFF
+        if h:
+            x ^= 0x1B
+        y >>= 1
+    return r
+
+
+def _inv_shift_rows(state):
+    for row in range(1, 4):
+        state[row] = state[row][4 - row:] + state[row][:4 - row]
+
+
+def aes_256_cbc_decrypt(ct: bytes, key: bytes, iv: bytes) -> bytes:
+    """AES-256-CBC (no padding removal; returns padded plaintext)."""
+    bs = 16
+    cipher = AES256(key)
+    prev = bytes(iv)
+    out = bytearray()
+    for i in range(0, len(ct), bs):
+        block = ct[i:i + bs]
+        dec = cipher.decrypt_block_raw(block)
+        out += bytes(a ^ b for a, b in zip(dec, prev))
+        prev = block
+    return bytes(out)
+
 
 
 def seed_key() -> bytes:

@@ -18,14 +18,16 @@ This module implements both directions for exactly that payload:
 The decode is a faithful port of Go's encoding/gob (decoder.go / debug.go).
 """
 
-from . import gob_payload as gp   # type: ignore
-from . import aes_cbc as _ae      # type: ignore
+import gob_payload as gp    # noqa: E402 (same-dir modules)
+import aes_cbc as _ae       # noqa: E402
 
 KEY_VERSION = "3.3.1"   # pkg/conf/version.go KeyVersion
 DEFAULT_TABLE = list(range(7))
 
 # builtin type ids (gob)
 T_BOOL, T_INT, T_UINT, T_FLOAT, T_BYTES, T_STRING, T_COMPLEX, T_INTERFACE = range(1, 9)
+
+DEBUG = True
 
 
 def default_hashid_table():
@@ -111,7 +113,7 @@ class _Reader:
                 name = self.buf[:ln].decode("utf-8", "replace")
                 self.buf = self.buf[ln:]
             elif fieldnum == 1:
-                tid, _ = self._sint_buf()
+                tid = self._sint_buf()
             else:
                 raise ValueError("bad common field delta")
         return name, tid
@@ -174,4 +176,103 @@ class _Reader:
             typ = -idv
             if typ in self.types:
                 # already known (won't happen for our produced stream)
-     
+                pass
+            self._recv_type(typ)
+            if self.buf and not is_interface:
+                # our produced stream leaves the value in the next message
+                pass
+            if not self.buf and is_interface:
+                self._load_message()
+
+    # -- value decoding --
+    def _decode_string(self):
+        ln = self._uvarint_buf()[0]
+        s = self.buf[:ln].decode("utf-8", "replace")
+        self.buf = self.buf[ln:]
+        return s
+
+    def _decode_bytes(self):
+        ln = self._uvarint_buf()[0]
+        b = self.buf[:ln]
+        self.buf = self.buf[ln:]
+        return b
+
+    def _decode_int(self):
+        return self._sint_buf()
+
+    def _decode_value(self, type_id):
+        if type_id == T_STRING:
+            return self._decode_string()
+        if type_id == T_BYTES:
+            return self._decode_bytes()
+        if type_id == T_INT:
+            return self._decode_int()
+        if type_id == T_INTERFACE:
+            return self._decode_interface()
+        kind = self.types.get(type_id)
+        if kind is None:
+            # builtin others treated loosely
+            return None
+        if kind[0] == "slice":
+            self._uvarint_buf()          # singleton 0
+            cnt = self._uvarint_buf()[0]
+            return [self._decode_value(kind[2]) for _ in range(cnt)]
+        if kind[0] == "map":
+            self._uvarint_buf()          # singleton 0
+            cnt = self._uvarint_buf()[0]
+            key_id, elem_id = kind[2], kind[3]
+            out = {}
+            for _ in range(cnt):
+                k = self._decode_value(key_id)
+                v = self._decode_value(elem_id)
+                out[k] = v
+            return out
+        return None
+
+    def _decode_interface(self):
+        ln = self._uvarint_buf()[0]
+        name = self.buf[:ln].decode("utf-8", "replace")
+        self.buf = self.buf[ln:]
+        concrete_id = self._type_sequence(is_interface=True)
+        # DelimitedValue
+        if DEBUG:
+            print("  interface name=", name, "concrete_id=", concrete_id,
+                  "buf=", self.buf[:16].hex())
+        vlen = self._uvarint_buf()[0]
+        body = self.buf[:vlen]
+        self.buf = self.buf[vlen:]
+        sub = _Reader(body)
+        sub.types = self.types
+        sub._uvarint_buf()
+        return sub._decode_value(concrete_id)
+
+    def decode_map(self):
+        """Return the decoded dict at the top level (map[string]interface{})."""
+        self._load_message()  # first delimited message (type def(s))
+        idv = self._type_sequence(is_interface=False)
+        if idv < 0:
+            idv = self._type_sequence(is_interface=False)
+        kind = self.types.get(idv)
+        if kind is not None and kind[0] == "map":
+            self._uvarint_buf()          # singleton 0
+            cnt = self._uvarint_buf()[0]
+            key_id, elem_id = kind[2], kind[3]
+            out = {}
+            for _ in range(cnt):
+                k = self._decode_value(key_id)
+                v = self._decode_value(elem_id)
+                out[k] = v
+            return out
+        raise ValueError("top-level value is not a map")
+
+
+def load_keybin(keybin: bytes) -> KeyInfo:
+    plain = decrypt(keybin)
+    fields = _Reader(plain).decode_map()
+    return KeyInfo(
+        version=fields.get("version", ""),
+        table=fields.get("table", None),
+        appid=fields.get("id", ""),
+        pic=fields.get("pic", b""),
+        secret=fields.get("secret", ""),
+    )

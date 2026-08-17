@@ -30,3 +30,5 @@ conf/conf.ini
 .vscode/
 
 dist/
+
+__pycache__/
