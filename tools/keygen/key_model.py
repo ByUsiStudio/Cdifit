@@ -241,6 +241,8 @@ class _Reader:
         vlen = self._uvarint_buf()[0]
         body = self.buf[:vlen]
         self.buf = self.buf[vlen:]
+        if DEBUG:
+            print("  iface value body(%d)=%s" % (vlen, body.hex()))
         sub = _Reader(body)
         sub.types = self.types
         sub._uvarint_buf()
