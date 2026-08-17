@@ -13,11 +13,11 @@ import (
 // InitApplication 初始化应用常量
 func InitApplication() {
 	fmt.Print(`
-   ___ _                 _                    
-  / __\ | ___  _   _  __| |_ __ _____   _____ 
- / /  | |/ _ \| | | |/ _  | '__/ _ \ \ / / _ \	
-/ /___| | (_) | |_| | (_| | | |  __/\ V /  __/
-\____/|_|\___/ \__,_|\__,_|_|  \___| \_/ \___|
+  ____    _ _  __ _ _
+ / ___|__| (_)/ _(_) |_
+| |   / _  | | |_| | __|
+| |__| (_| | |  _| | |_
+ \____\__,_|_|_| |_|\__|
 
    V` + conf.BackendVersion + `  Commit #` + conf.LastCommit + `  Pro=` + conf.IsPro + `
 ================================================
@@ -35,7 +35,7 @@ type GitHubRelease struct {
 // CheckUpdate 检查更新
 func CheckUpdate() {
 	client := request.NewClient()
-	res, err := client.Request("GET", "https://api.github.com/repos/cloudreve/cloudreve/releases", nil).GetResponse()
+	res, err := client.Request("GET", "https://api.github.com/repos/byusistudio/cdifit/releases", nil).GetResponse()
 	if err != nil {
 		util.Log().Warning("更新检查失败, %s", err)
 		return
