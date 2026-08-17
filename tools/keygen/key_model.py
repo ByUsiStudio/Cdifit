@@ -11,23 +11,19 @@ Cloudreve reads key.bin at bootstrap (bootstrap/app.go):
         secret  : str   -- VOL / licensing client secret (vol.ClientSecret)
 
 This module implements both directions for exactly that payload:
-  - encode : produce byte-identical gob + AES key.bin (tools/keygen/gob_payload.py,
-             aes_cbc.py)
+  - encode : produce byte-identical gob + AES key.bin (gob_payload.py, aes_cbc.py)
   - decode : parse a key.bin back into fields (used by keygen --inspect and the
-             auth server verify endpoint).
-The decode is a faithful port of Go's encoding/gob (decoder.go / debug.go).
+             auth server verify endpoint).  Faithful port of Go's encoding/gob
+             (decoder.go / debug.go) for the subset of types used here.
 """
 
-import gob_payload as gp    # noqa: E402 (same-dir modules)
-import aes_cbc as _ae       # noqa: E402
+import gob_payload as gp        # noqa: E402
+import aes_cbc as _ae           # noqa: E402
 
-KEY_VERSION = "3.3.1"   # pkg/conf/version.go KeyVersion
+KEY_VERSION = "3.3.1"           # pkg/conf/version.go KeyVersion
 DEFAULT_TABLE = list(range(7))
 
-# builtin type ids (gob)
 T_BOOL, T_INT, T_UINT, T_FLOAT, T_BYTES, T_STRING, T_COMPLEX, T_INTERFACE = range(1, 9)
-
-DEBUG = True
 
 
 def default_hashid_table():
@@ -64,215 +60,176 @@ class KeyInfo:
 
 
 # ---------------------------------------------------------------------------
-# Pure-Python gob decoder (subset needed for the key payload)
+# Pure-Python gob decoder (subset for the key payload)
 # ---------------------------------------------------------------------------
 
 def _uvarint(data, pos):
     b = data[pos]
     if b <= 0x7F:
         return int(b), pos + 1
-    n = 256 - b           # b in 0x80..0xff -> byte count of payload
+    n = 256 - b                       # 0x80..0xff marker -> payload byte count
     v = int.from_bytes(data[pos + 1:pos + 1 + n], "big")
     return v, pos + 1 + n
-
-
-def _sint(data, pos):
-    x, pos = _uvarint(data, pos)
-    if x & 1:
-        return -(x >> 1) - 1, pos
-    return x >> 1, pos
 
 
 class _Reader:
     """Buffered gob stream reader focused on the key payload."""
 
-    def __init__(self, data: bytes):
-        self.data = bytes(data)
+    def __init__(self):
+        self.data = b""
         self.pos = 0
         self.buf = b""
-        self.types = {}      # typeId -> ("map"|"slice", desc)
-        self.root_id = None
+        self.types = {}
 
-    def _load_message(self):
-        # recvMessage: uint(len) + body
+    def set_body(self, body: bytes):
+        self.buf = bytes(body)
+        return self
+
+    def load_message(self):
         length, self.pos = _uvarint(self.data, self.pos)
         self.buf = self.data[self.pos:self.pos + length]
         self.pos += length
 
-    def _read_common(self):
-        # CommonType struct: Name(string), Id(typeId), via field deltas from -1
-        fieldnum = -1
-        name, tid = "", 0
-        while True:
-            d, self.buf_at = self._uvarint_buf()
-            if d == 0:
-                break
-            fieldnum += d
-            if fieldnum == 0:
-                ln, _ = self._uvarint_buf()
-                name = self.buf[:ln].decode("utf-8", "replace")
-                self.buf = self.buf[ln:]
-            elif fieldnum == 1:
-                tid = self._sint_buf()
-            else:
-                raise ValueError("bad common field delta")
-        return name, tid
-
-    # buf helpers that mutate self.buf
-    def _uvarint_buf(self):
+    # -- low level (operate on self.buf) --
+    def _uint(self):
         b = self.buf[0]
         self.buf = self.buf[1:]
         if b <= 0x7F:
-            return int(b), None
+            return int(b)
         n = 256 - b
         v = int.from_bytes(self.buf[:n], "big")
         self.buf = self.buf[n:]
-        return v, None
+        return v
 
-    def _sint_buf(self):
-        x, _ = self._uvarint_buf()
+    def _sint(self):
+        x = self._uint()
         if x & 1:
             return -(x >> 1) - 1
         return x >> 1
 
-    def _recv_type(self, type_id):
-        # WireType struct: field delta -> kind (0 array,1 slice,2 struct,3 map,...)
-        d = self._uvarint_buf()[0]
-        # fieldnum from -1
-        field = -1 + d
-        if field == 1:            # SliceT
-            delta = self._uvarint_buf()[0]   # delta(1) -> CommonType field
-            name, _ = self._read_common()
-            delta = self._uvarint_buf()[0]   # delta(1) -> Elem
-            elem = self._sint_buf()
-            self._uvarint_buf()              # delta(0) end sliceType
-            self._uvarint_buf()              # delta(0) end wireType
-            self.types[type_id] = ("slice", name, elem, None)
-        elif field == 3:          # MapT
-            self._uvarint_buf()              # delta(1)
-            name, _ = self._read_common()
-            self._uvarint_buf()              # delta(1) -> Key
-            key = self._sint_buf()
-            self._uvarint_buf()              # delta(1) -> Elem
-            elem = self._sint_buf()
-            self._uvarint_buf()              # delta(0) end mapType
-            self._uvarint_buf()              # delta(0) end wireType
-            self.types[type_id] = ("map", name, key, elem)
-        else:
-            # Only map/slice appear in our payload.
-            raise ValueError("unexpected wire type field %d" % field)
-
-    def _type_sequence(self, is_interface):
-        # returns the value type id
-        while True:
-            if not self.buf:
-                self._load_message()
-                if not self.buf:
-                    return -1
-            if DEBUG:
-                print("   _ts(buf head)=%s" % self.buf[:8].hex())
-            idv = self._sint_buf()
-            if idv >= 0:
-                return idv
-            # type definition for -id
-            typ = -idv
-            if typ in self.types:
-                # already known (won't happen for our produced stream)
-                pass
-            self._recv_type(typ)
-            if not self.buf and is_interface:
-                self._load_message()
-
-    # -- value decoding --
-    def _decode_string(self):
-        ln = self._uvarint_buf()[0]
+    def _str(self):
+        ln = self._uint()
         s = self.buf[:ln].decode("utf-8", "replace")
         self.buf = self.buf[ln:]
         return s
 
-    def _decode_bytes(self):
-        ln = self._uvarint_buf()[0]
+    def _bytes(self):
+        ln = self._uint()
         b = self.buf[:ln]
         self.buf = self.buf[ln:]
         return b
 
-    def _decode_int(self):
-        return self._sint_buf()
+    # -- type definitions --
+    def _read_common(self):
+        fieldnum = -1
+        name, tid = "", 0
+        while True:
+            d = self._uint()
+            if d == 0:
+                break
+            fieldnum += d
+            if fieldnum == 0:
+                name = self._str()
+            elif fieldnum == 1:
+                tid = self._sint()
+        return name, tid
 
-    def _decode_value(self, type_id):
+    def _recv_type(self, type_id):
+        d = self._uint()
+        field = -1 + d
+        if field == 1:                 # slice type
+            self._uint()               # delta(1) CommonType
+            name, _ = self._read_common()
+            self._uint()               # delta(1) Elem
+            elem = self._sint()
+            self._uint()               # 0 end slice
+            self._uint()               # 0 end wire
+            self.types[type_id] = ("slice", name, elem)
+        elif field == 3:               # map type
+            self._uint()               # delta(1) CommonType
+            name, _ = self._read_common()
+            self._uint()               # delta(1) Key
+            key = self._sint()
+            self._uint()               # delta(1) Elem
+            elem = self._sint()
+            self._uint()               # 0 end map
+            self._uint()               # 0 end wire
+            self.types[type_id] = ("map", name, key, elem)
+        else:
+            raise ValueError("unsupported WireType field %d" % field)
+
+    def _type_sequence(self, is_interface):
+        """Reads the type id of the next value, parsing type definitions as
+        needed; returns -1 at end."""
+        while True:
+            if not self.buf:
+                self.load_message()
+                if not self.buf:
+                    return -1
+            idv = self._sint()
+            if idv >= 0:
+                return idv
+            self._recv_type(-idv)
+            # For interface context, Go may absorb the value count into the next
+            # message; we mirror by reloading if the buffer is exhausted.
+            if not self.buf and is_interface:
+                self.load_message()
+
+    # -- value decoding (fieldValue: no leading singleton) --
+    def decode_value(self, type_id):
         if type_id == T_STRING:
-            return self._decode_string()
+            return self._str()
         if type_id == T_BYTES:
-            return self._decode_bytes()
+            return self._bytes()
         if type_id == T_INT:
-            return self._decode_int()
+            return self._sint()
         if type_id == T_INTERFACE:
-            return self._decode_interface()
+            return self.decode_interface()
         kind = self.types.get(type_id)
         if kind is None:
-            # builtin others treated loosely
-            return None
+            raise ValueError("unknown type id %d" % type_id)
         if kind[0] == "slice":
-            self._uvarint_buf()          # singleton 0
-            cnt = self._uvarint_buf()[0]
-            return [self._decode_value(kind[2]) for _ in range(cnt)]
+            cnt = self._uint()
+            return [self.decode_value(kind[2]) for _ in range(cnt)]
         if kind[0] == "map":
-            self._uvarint_buf()          # singleton 0
-            cnt = self._uvarint_buf()[0]
-            key_id, elem_id = kind[2], kind[3]
+            cnt = self._uint()
+            kk, vv = kind[2], kind[3]
             out = {}
             for _ in range(cnt):
-                k = self._decode_value(key_id)
-                v = self._decode_value(elem_id)
-                out[k] = v
+                k = self.decode_value(kk)
+                out[k] = self.decode_value(vv)
             return out
-        return None
+        raise ValueError("unsupported value kind %s" % (kind[0],))
 
-    def _decode_interface(self):
-        ln = self._uvarint_buf()[0]
-        name = self.buf[:ln].decode("utf-8", "replace")
-        self.buf = self.buf[ln:]
+    def decode_interface(self):
+        # NonNilInterfaceValue: name + TypeSequence + int(concreteId) +
+        # DelimitedValue = uint(len) ( uint(0) + fieldValue )
+        name = self._str()
         concrete_id = self._type_sequence(is_interface=True)
-        # DelimitedValue
-        if DEBUG:
-            print("  interface name=", name, "concrete_id=", concrete_id,
-                  "buf=", self.buf[:16].hex())
-        vlen = self._uvarint_buf()[0]
+        vlen = self._uint()
         body = self.buf[:vlen]
         self.buf = self.buf[vlen:]
-        if DEBUG:
-            print("  iface value body(%d)=%s" % (vlen, body.hex()))
-        sub = _Reader(body)
+        sub = _Reader().set_body(body)
         sub.types = self.types
-        sub._uvarint_buf()
-        return sub._decode_value(concrete_id)
+        sub._uint()                    # singleton 0
+        return sub.decode_value(concrete_id)
 
-    def decode_map(self):
-        """Return the decoded dict at the top level (map[string]interface{})."""
-        self._load_message()  # first delimited message (type def(s))
+    # -- top level --
+    def decode_root(self):
+        self.load_message()            # first message (type def(s))
         idv = self._type_sequence(is_interface=False)
-        if idv < 0:
-            idv = self._type_sequence(is_interface=False)
         kind = self.types.get(idv)
-        if kind is not None and kind[0] == "map":
-            self._uvarint_buf()          # singleton 0
-            cnt = self._uvarint_buf()[0]
-            key_id, elem_id = kind[2], kind[3]
-            out = {}
-            for _ in range(cnt):
-                k = self._decode_value(key_id)
-                if DEBUG:
-                    print("   map key: %r  remaining: %s"
-                          % (k, self.buf[:10].hex()))
-                v = self._decode_value(elem_id)
-                out[k] = v
-            return out
-        raise ValueError("top-level value is not a map")
+        if kind is None or kind[0] != "map":
+            raise ValueError("top-level value is not a gob map")
+        self._uint()                   # top-level singleton 0
+        return self.decode_value(idv)
 
 
 def load_keybin(keybin: bytes) -> KeyInfo:
     plain = decrypt(keybin)
-    fields = _Reader(plain).decode_map()
+    root = _Reader()
+    root.data = plain
+    fields = root.decode_root()
     return KeyInfo(
         version=fields.get("version", ""),
         table=fields.get("table", None),
