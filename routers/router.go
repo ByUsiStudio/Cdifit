@@ -1,7 +1,7 @@
 package routers
 
 import (
-	"github.com/abslant/gzip"
+	"github.com/gin-contrib/gzip"
 	"github.com/cloudreve/Cloudreve/v3/bootstrap"
 	"github.com/cloudreve/Cloudreve/v3/middleware"
 	"github.com/cloudreve/Cloudreve/v3/pkg/auth"
@@ -12,8 +12,6 @@ import (
 	"github.com/cloudreve/Cloudreve/v3/pkg/util"
 	wopi2 "github.com/cloudreve/Cloudreve/v3/pkg/wopi"
 	"github.com/cloudreve/Cloudreve/v3/routers/controllers"
-	"github.com/gin-contrib/cors"
-	"github.com/gin-gonic/gin"
 )
 
 // InitRouter 初始化路由
@@ -124,7 +122,7 @@ func InitMasterRouter() *gin.Engine {
 	/*
 		静态资源
 	*/
-	r.Use(gzip.GzipHandler())
+	r.Use(gzip.Gzip(gzip.DefaultCompression, gzip.WithExcludedPaths([]string{"/api/"})))
 	r.Use(middleware.FrontendFileHandler())
 	r.GET("manifest.json", controllers.Manifest)
 
