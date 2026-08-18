@@ -2,7 +2,6 @@ package fsctx
 
 import (
 	"errors"
-	"github.com/abslant/mime"
 	"io"
 	"time"
 )

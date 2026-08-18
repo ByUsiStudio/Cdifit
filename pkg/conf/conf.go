@@ -2,7 +2,7 @@ package conf
 
 import (
 	"github.com/cloudreve/Cloudreve/v3/pkg/util"
-	"github.com/go-ini/ini"
+	"gopkg.in/ini.v1"
 	"github.com/go-playground/validator/v10"
 )
 

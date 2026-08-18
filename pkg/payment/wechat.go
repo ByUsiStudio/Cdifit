@@ -6,8 +6,8 @@ import (
 	"github.com/cloudreve/Cloudreve/v3/pkg/cache"
 	"github.com/cloudreve/Cloudreve/v3/pkg/serializer"
 	"github.com/cloudreve/Cloudreve/v3/pkg/util"
-	"github.com/iGoogle-ink/gopay"
-	"github.com/iGoogle-ink/gopay/wechat/v3"
+	"github.com/go-pay/gopay"
+	"github.com/go-pay/gopay/wechat/v3"
 	"net/url"
 	"time"
 )
