@@ -42,3 +42,5 @@ cloudreve
 node_modules/
 
 assets.zip
+
+/build/
