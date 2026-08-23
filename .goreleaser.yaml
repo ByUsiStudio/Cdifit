@@ -3,7 +3,7 @@ version: 2
 before:
   hooks:
     - go mod tidy
-    - chmod +x ./.build/build-assets.sh
+    # - chmod +x ./.build/build-assets.sh
     # - ./.build/build-assets.sh {{.Version}}
 
 builds:

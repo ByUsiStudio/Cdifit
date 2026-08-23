@@ -1,2 +1,2 @@
 @echo off
-goreleaser build --clean --single-target --snapshot
+goreleaser build --clean --snapshot
