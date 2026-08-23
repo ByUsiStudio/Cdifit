@@ -4,81 +4,97 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	model "github.com/cloudreve/Cloudreve/v3/models"
-	"github.com/cloudreve/Cloudreve/v3/pkg/util"
-	"github.com/gofrs/uuid"
-	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager/entitysource"
+	"github.com/cloudreve/Cloudreve/v4/pkg/logging"
+	"github.com/cloudreve/Cloudreve/v4/pkg/setting"
+	"github.com/cloudreve/Cloudreve/v4/pkg/util"
+	"github.com/gofrs/uuid"
 )
 
-func init() {
-	RegisterGenerator(&FfmpegGenerator{})
+const (
+	urlTimeout = time.Duration(1) * time.Hour
+)
+
+func NewFfmpegGenerator(l logging.Logger, settings setting.Provider) *FfmpegGenerator {
+	return &FfmpegGenerator{l: l, settings: settings}
 }
 
 type FfmpegGenerator struct {
-	exts        []string
-	lastRawExts string
+	l        logging.Logger
+	settings setting.Provider
 }
 
-func (f *FfmpegGenerator) Generate(ctx context.Context, file io.Reader, src, name string, options map[string]string) (*Result, error) {
-	ffmpegOpts := model.GetSettingByNames("thumb_ffmpeg_path", "thumb_ffmpeg_exts", "thumb_ffmpeg_seek", "thumb_encode_method", "temp_path")
-
-	if f.lastRawExts != ffmpegOpts["thumb_ffmpeg_exts"] {
-		f.exts = strings.Split(ffmpegOpts["thumb_ffmpeg_exts"], ",")
-	}
-
-	if !util.IsInExtensionList(f.exts, name) {
+func (f *FfmpegGenerator) Generate(ctx context.Context, es entitysource.EntitySource, ext string, previous *Result) (*Result, error) {
+	if !util.IsInExtensionListExt(f.settings.FFMpegThumbExts(ctx), ext) {
 		return nil, fmt.Errorf("unsupported video format: %w", ErrPassThrough)
 	}
 
+	if es.Entity().Size() > f.settings.FFMpegThumbMaxSize(ctx) {
+		return nil, fmt.Errorf("file is too big: %w", ErrPassThrough)
+	}
+
 	tempOutputPath := filepath.Join(
-		util.RelativePath(ffmpegOpts["temp_path"]),
-		"thumb",
-		fmt.Sprintf("thumb_%s.%s", uuid.Must(uuid.NewV4()).String(), ffmpegOpts["thumb_encode_method"]),
+		util.DataPath(f.settings.TempPath(ctx)),
+		thumbTempFolder,
+		fmt.Sprintf("thumb_%s.png", uuid.Must(uuid.NewV4()).String()),
 	)
 
-	tempInputPath := src
-	if tempInputPath == "" {
-		// If not local policy files, download to temp folder
-		tempInputPath = filepath.Join(
-			util.RelativePath(ffmpegOpts["temp_path"]),
-			"thumb",
-			fmt.Sprintf("ffmpeg_%s%s", uuid.Must(uuid.NewV4()).String(), filepath.Ext(name)),
-		)
+	if err := util.CreatNestedFolder(filepath.Dir(tempOutputPath)); err != nil {
+		return nil, fmt.Errorf("failed to create temp folder: %w", err)
+	}
 
-		// Due to limitations of ffmpeg, we need to write the input file to disk first
-		tempInputFile, err := util.CreatNestedFile(tempInputPath)
+	input := ""
+	expire := time.Now().Add(urlTimeout)
+	if es.IsLocal() && !es.Entity().Encrypted() {
+		input = es.LocalPath(ctx)
+	} else {
+		opts := []entitysource.EntitySourceOption{
+			entitysource.WithContext(ctx),
+			entitysource.WithExpire(&expire),
+		}
+		if !es.Entity().Encrypted() {
+			opts = append(opts, entitysource.WithNoInternalProxy())
+		}
+		src, err := es.Url(ctx, opts...)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create temp file: %w", err)
+			return &Result{Path: tempOutputPath}, fmt.Errorf("failed to get entity url: %w", err)
 		}
 
-		defer os.Remove(tempInputPath)
-		defer tempInputFile.Close()
-
-		if _, err = io.Copy(tempInputFile, file); err != nil {
-			return nil, fmt.Errorf("failed to write input file: %w", err)
-		}
-
-		tempInputFile.Close()
+		input = src.Url
 	}
 
 	// Invoke ffmpeg
-	scaleOpt := fmt.Sprintf("scale=%s:%s:force_original_aspect_ratio=decrease", options["thumb_width"], options["thumb_height"])
-	cmd := exec.CommandContext(ctx,
-		ffmpegOpts["thumb_ffmpeg_path"], "-ss", ffmpegOpts["thumb_ffmpeg_seek"], "-i", tempInputPath,
-		"-vf", scaleOpt, "-vframes", "1", tempOutputPath)
+	w, h := f.settings.ThumbSize(ctx)
+	scaleOpt := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease", w, h)
+	args := []string{
+		"-ss", f.settings.FFMpegThumbSeek(ctx),
+	}
+
+	extraArgs := f.settings.FFMpegExtraArgs(ctx)
+	if extraArgs != "" {
+		args = append(args, strings.Split(extraArgs, " ")...)
+	}
+
+	args = append(args, []string{
+		"-i", input,
+		"-vf", scaleOpt,
+		"-vframes", "1",
+		tempOutputPath,
+	}...)
+	cmd := exec.CommandContext(ctx, f.settings.FFMpegPath(ctx), args...)
 
 	// Redirect IO
 	var stdErr bytes.Buffer
-	cmd.Stdin = file
 	cmd.Stderr = &stdErr
 
 	if err := cmd.Run(); err != nil {
-		util.Log().Warning("Failed to invoke ffmpeg: %s", stdErr.String())
-		return nil, fmt.Errorf("failed to invoke ffmpeg: %w", err)
+		f.l.Warning("Failed to invoke ffmpeg: %s", stdErr.String())
+		return &Result{Path: tempOutputPath}, fmt.Errorf("failed to invoke ffmpeg: %w, raw output: %s", err, stdErr.String())
 	}
 
 	return &Result{Path: tempOutputPath}, nil
@@ -88,6 +104,6 @@ func (f *FfmpegGenerator) Priority() int {
 	return 200
 }
 
-func (f *FfmpegGenerator) EnableFlag() string {
-	return "thumb_ffmpeg_enabled"
+func (f *FfmpegGenerator) Enabled(ctx context.Context) bool {
+	return f.settings.FFMpegThumbGeneratorEnabled(ctx)
 }

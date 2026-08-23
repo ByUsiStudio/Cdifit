@@ -1,3 +1,4 @@
+// This file is part of Cloudreve Pro edition source code, Reference ID: 1378
 import Chunk, { ChunkInfo } from "./chunk";
 import { qiniuDriveUploadChunk, qiniuFinishUpload } from "../api";
 import { Status } from "./base";
@@ -6,19 +7,16 @@ import UploadManager from "../index";
 import * as utils from "../utils";
 
 export default class ResumeHint extends Chunk {
-    constructor(task: Task, manager: UploadManager) {
-        super(task, manager);
-        this.status = Status.resumable;
-        this.progress = {
-            total: this.getProgressInfoItem(
-                utils.sumChunk(this.task.chunkProgress),
-                this.task.size + 1
-            ),
-        };
-        this.subscriber.onProgress(this.progress);
-    }
+  constructor(task: Task, manager: UploadManager) {
+    super(task, manager);
+    this.status = Status.resumable;
+    this.progress = {
+      total: this.getProgressInfoItem(utils.sumChunk(this.task.chunkProgress), this.task.size + 1),
+    };
+    this.subscriber.onProgress(this.progress);
+  }
 
-    protected async uploadChunk(chunkInfo: ChunkInfo) {
-        return null;
-    }
+  protected async uploadChunk(chunkInfo: ChunkInfo) {
+    return null;
+  }
 }

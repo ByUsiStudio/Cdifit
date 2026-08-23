@@ -21,7 +21,7 @@ $targets = @(
     @{ OS = "netbsd"; ARCH = "amd64"; EXT = "" }
 )
 
-$LDFLAGS_COMMON = "-X 'github.com/cloudreve/Cloudreve/v3/pkg/conf.BackendVersion=$VERSION' -X 'github.com/cloudreve/Cloudreve/v3/pkg/conf.LastCommit=$COMMIT_SHA'"
+$LDFLAGS_COMMON = "-X 'github.com/cloudreve/Cloudreve/v4/application/constants.BackendVersion=$VERSION' -X 'github.com/cloudreve/Cloudreve/v4/application/constants.LastCommit=$COMMIT_SHA'"
 
 Write-Host "开始构建 Cloudreve v$VERSION (Commit: $COMMIT_SHA)" -ForegroundColor Cyan
 Write-Host "==================================================" -ForegroundColor Cyan
