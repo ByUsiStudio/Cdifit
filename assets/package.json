@@ -1,7 +1,7 @@
 {
   "name": "cloudreve-frontend-pro",
   "private": true,
-  "version": "4.18.0-1-gcd218bf",
+  "version": "4.18.0",
   "type": "module",
   "scripts": {
     "dev": "vite",

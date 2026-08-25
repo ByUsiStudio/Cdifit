@@ -19,7 +19,7 @@ const (
 	CrHeaderPrefix = "X-Cr-"
 )
 
-const CloudreveScheme = "cdifit"
+const CloudreveScheme = "cloudreve"
 
 type (
 	FileSystemType string
